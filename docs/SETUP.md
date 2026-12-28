@@ -1,4 +1,4 @@
-# Detailed Setup Guide (`antigravity-mcp-hub` / Antigravity MCP Bridge)
+# Detailed Setup Guide (`antigravity-mcp-hub` / Antigravity CLI Bridge)
 
 This guide walks through exposing `agy-mcp-bridge` at `https://agy.yourdomain.com/mcp` for **$0/month** using Cloudflare's free tier (Tunnel + Access MFA).
 
@@ -106,7 +106,7 @@ agy-mcp-bridge revoke-all
 ## 7. Connect Gemini Web / Mobile
 
 1. Open **gemini.google.com** → **Settings** → **Connected Apps** → **Add a custom app**.
-2. Name it: **`Antigravity MCP Bridge`**
+2. Name it: **`Antigravity CLI Bridge`**
 3. Enter: **`https://agy.yourdomain.com/mcp`**
 3. Sign in with Cloudflare Access and click **Allow**.
 4. Mention your app with `@` in chat.

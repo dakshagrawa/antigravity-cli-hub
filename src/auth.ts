@@ -456,11 +456,11 @@ export class AuthManager {
         expiresAt: Date.now() + CONSENT_TTL_MS,
       });
 
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Authorize Antigravity MCP Bridge</title>
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Authorize Antigravity CLI Bridge</title>
 <style>body{font-family:system-ui,sans-serif;max-width:440px;margin:4rem auto;padding:1.5rem;border:1px solid #ddd;border-radius:12px}button{padding:.6rem 1.2rem;border-radius:8px;border:0;font-weight:600;cursor:pointer}.ok{background:#111;color:#fff;margin-right:.5rem}.no{background:#eee;color:#111}</style></head>
 <body><h2>Authorize Access</h2>
 <p>Signed in as <strong>${escapeHtml(cfUser.email)}</strong></p>
-<p><strong>${escapeHtml(client.client_name)}</strong> requests access to <strong>Antigravity MCP Bridge</strong>.</p>
+<p><strong>${escapeHtml(client.client_name)}</strong> requests access to <strong>Antigravity CLI Bridge</strong>.</p>
 <p style="font-size:.85rem;color:#555">Redirect: <code>${escapeHtml(redirectUri)}</code></p>
 <form method="post" action="/authorize">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">

@@ -90,7 +90,7 @@ describe("MCP Streamable HTTP server", () => {
     assert.equal(initRes.status, 200);
     assert.equal(
       (initRes.body.result as { serverInfo?: { name?: string } }).serverInfo?.name,
-      "Antigravity MCP Bridge",
+      "Antigravity CLI Bridge",
     );
 
     const listRes = await mcpPost(baseUrl, token, {
