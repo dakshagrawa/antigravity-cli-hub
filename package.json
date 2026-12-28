@@ -1,0 +1,55 @@
+{
+  "name": "antigravity-mcp-hub",
+  "version": "0.1.0",
+  "description": "Lightweight self-hosted Streamable HTTP MCP bridge for Google Antigravity (agy) sessions and safe Linux desktop actions with OAuth 2.1 + bwrap",
+  "license": "MIT",
+  "author": "Daksh Agrawal (https://github.com/dakshagrawa)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dakshagrawa/antigravity-mcp-hub.git"
+  },
+  "homepage": "https://github.com/dakshagrawa/antigravity-mcp-hub#readme",
+  "bugs": {
+    "url": "https://github.com/dakshagrawa/antigravity-mcp-hub/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "antigravity",
+    "agy",
+    "gemini",
+    "oauth2",
+    "pkce",
+    "cloudflare-tunnel",
+    "bwrap",
+    "self-hosted"
+  ],
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "antigravity-mcp-hub": "./dist/cli.js",
+    "agy-mcp-bridge": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js",
+    "start": "node dist/cli.js start"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "jose": "^5.9.6",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

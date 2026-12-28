@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, it } from "node:test";
+import { AgyOrchestrator } from "../src/agy.js";
+import { AuthManager } from "../src/auth.js";
+import { loadOrInitConfig } from "../src/config.js";
+import { createBridgeHttpServer } from "../src/server.js";
+
+const cleanups: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    await cleanups.pop()!();
+  }
+});
+
+async function mcpPost(baseUrl: string, token: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  let parsed: Record<string, unknown>;
+  if (text.trim().startsWith("{")) {
+    parsed = JSON.parse(text) as Record<string, unknown>;
+  } else {
+    const dataLine = text.split(/\r?\n/).find((l) => l.startsWith("data:"));
+    assert(dataLine, `Unexpected MCP response: ${text}`);
+    parsed = JSON.parse(dataLine.slice(5).trim()) as Record<string, unknown>;
+  }
+  return { status: res.status, body: parsed };
+}
+
+describe("MCP Streamable HTTP server", () => {
+  it("serves healthz, enforces auth, lists 12 tools, enforces path jail, and audits without token leak", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agy-srv-test-"));
+    const config = loadOrInitConfig({
+      configDir: path.join(tmp, "cfg"),
+      stateDir: path.join(tmp, "state"),
+    });
+    config.allowedRoots = [tmp];
+    const auth = new AuthManager(config);
+    const agy = new AgyOrchestrator(config);
+    const server = createBridgeHttpServer({ config, auth, agy });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    assert(addr && typeof addr === "object");
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    cleanups.push(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      fs.rmSync(tmp, { recursive: true, force: true });
+    });
+
+    // Healthz
+    const hz = await fetch(`${baseUrl}/healthz`);
+    assert.equal(hz.status, 200);
+    assert.deepEqual(await hz.json(), { ok: true, service: "agy-mcp-bridge" });
+
+    // Unauthenticated /mcp -> 401 with WWW-Authenticate
+    const unauth = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+    });
+    assert.equal(unauth.status, 401);
+    assert(unauth.headers.get("www-authenticate")?.includes("oauth-protected-resource"));
+
+    const token = auth.createBearerToken("test-cli");
+
+    // Initialize + tools/list
+    const initRes = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "test-client", version: "1.0.0" },
+      },
+    });
+    assert.equal(initRes.status, 200);
+    assert.equal(
+      (initRes.body.result as { serverInfo?: { name?: string } }).serverInfo?.name,
+      "Antigravity MCP Bridge",
+    );
+
+    const listRes = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/list",
+    });
+    assert.equal(listRes.status, 200);
+    const tools = ((listRes.body.result as { tools: Array<{ name: string }> }).tools).map((t) => t.name);
+    assert.equal(tools.length, 12);
+    for (const expected of [
+      "agy_list_sessions",
+      "agy_start_session",
+      "agy_send_message",
+      "agy_get_job",
+      "agy_cancel_job",
+      "agy_read_session",
+      "desktop_system_status",
+      "desktop_files_list",
+      "desktop_file_read",
+      "desktop_file_write",
+      "desktop_run_command",
+      "desktop_open",
+    ]) {
+      assert(tools.includes(expected), `Missing tool: ${expected}`);
+    }
+
+    // Write + read inside allowedRoot
+    const testFile = path.join(tmp, "note.txt");
+    const wr = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "desktop_file_write", arguments: { path: testFile, content: "hello bridge" } },
+    });
+    assert.equal(wr.status, 200);
+    const rd = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "desktop_file_read", arguments: { path: testFile } },
+    });
+    assert.equal(rd.status, 200);
+    assert(JSON.stringify(rd.body).includes("hello bridge"));
+
+    // Blocked .env read returns isError
+    const envPath = path.join(tmp, ".env");
+    fs.writeFileSync(envPath, "SECRET=123");
+    const badRd = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: { name: "desktop_file_read", arguments: { path: envPath } },
+    });
+    assert.equal((badRd.body.result as { isError?: boolean }).isError, true);
+
+    // Audit log recorded calls without leaking the bearer token
+    const audit = fs.readFileSync(path.join(config.stateDir, "audit.jsonl"), "utf8");
+    assert(audit.includes("desktop_file_write"));
+    assert(audit.includes("desktop_file_read"));
+    assert(!audit.includes(token));
+  });
+});
