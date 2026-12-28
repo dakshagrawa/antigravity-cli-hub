@@ -1,142 +1,193 @@
+<div align="center">
+
 # Antigravity-CLI Hub
-Lightweight, free, open-source (MIT), self-hosted **Streamable HTTP MCP bridge** (**`Antigravity CLI Bridge`** in Gemini) that connects **Gemini Web/Mobile** (Connected Apps), **Gemini CLI**, **Gemini API / ADK**, and other MCP clients to your local **Google Antigravity (`agy`)** CLI sessions and **Linux desktop**.
 
-- **Zero AI cost to run:** Just one small Node.js process (~40 MB RAM) with 3 runtime dependencies (`@modelcontextprotocol/sdk`, `zod`, `jose`).
-- **Modifiable yet safe:** Lets your agent freely modify files and run dev tools across your home directory (`~`) and `/tmp`, while system directories (`/etc`, `/usr`) stay read-only and sensitive credential folders (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, SOPS keys, bridge secrets, `.env*`) stay hidden and blocked.
-- **No paid IdP needed:** Built-in **OAuth 2.1 + PKCE (`S256`) + Dynamic Client Registration** where `/authorize` sits behind **Cloudflare Access MFA**, plus revocable static Bearer tokens for CLI/API clients.
+Self-hosted MCP server that connects Gemini and other MCP clients to your local Google Antigravity (`agy`) sessions and Linux desktop.
 
-## Architecture
+In Gemini it shows up as **Antigravity CLI Bridge**. You run it from the terminal with **`agy-cli-hub`**.
 
-```mermaid
-flowchart LR
-  subgraph Clients["MCP Clients"]
-    GW["Gemini Web / Mobile<br/>(Connected Apps)"]
-    CLI["Gemini CLI / API / Scripts"]
-  end
+<p>
+  <a href="https://github.com/dakshagrawa/antigravity-cli-hub/actions/workflows/ci.yml">
+    <img src="https://github.com/dakshagrawa/antigravity-cli-hub/actions/workflows/ci.yml/badge.svg" alt="CI status" />
+  </a>
+  <a href="https://github.com/dakshagrawa/antigravity-cli-hub/releases/latest">
+    <img src="https://img.shields.io/github/v/release/dakshagrawa/antigravity-cli-hub?label=release" alt="Latest release" />
+  </a>
+  <a href="https://github.com/dakshagrawa/antigravity-cli-hub/blob/main/LICENSE">
+    <img src="https://img.shields.io/github/license/dakshagrawa/antigravity-cli-hub" alt="MIT license" />
+  </a>
+  <img src="https://img.shields.io/badge/node-%3E%3D20-339933" alt="Node 20 or higher" />
+</p>
 
-  subgraph Edge["Cloudflare (Free Tier)"]
-    CFA["Cloudflare Access MFA<br/>(path: /authorize only)"]
-    TUN["Cloudflare Tunnel"]
-  end
+[Install](#quick-start) · [Connect Gemini](#connect-gemini) · [Tools](#tools) · [Security](#security) · [Setup guide](docs/SETUP.md)
 
-  subgraph Local["Your Linux Machine (127.0.0.1:9122)"]
-    SRV["agy-cli-hub<br/>(Streamable HTTP /mcp)"]
-    AGY["Antigravity CLI (agy)<br/>(max 2 concurrent jobs)"]
-    DESK["Desktop Engine<br/>(writable ~ & /tmp,<br/>hidden secret dirs)"]
-  end
+</div>
 
-  GW -->|"1. Browser OAuth /authorize"| CFA --> TUN --> SRV
-  GW -->|"2. POST /token & /mcp (JWT)"| TUN
-  CLI -->|"POST /mcp (Bearer)"| TUN
-  SRV --> AGY
-  SRV --> DESK
-```
+---
 
-## Quick Start (2 Commands)
+I built this because I wanted Gemini on my phone and browser to kick off local `agy` sessions, check on running jobs, and edit files or run dev commands on my Linux machine without paying for a cloud box or exposing my SSH keys.
 
-Install directly from GitHub with `curl` *(uses `git` + `node`/`npm` ≥ 20 under the hood)* and run the guided setup wizard:
+It runs as one small Node.js process on `127.0.0.1` (around 40 MB of RAM) with three runtime dependencies: `@modelcontextprotocol/sdk`, `zod`, and `jose`. There is no database server, no Docker stack, and no paid identity provider. OAuth 2.1 login is gated by your own Cloudflare Access policy.
+
+## Quick start
+
+### One-line setup (`curl`)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dakshagrawa/antigravity-cli-hub/main/install.sh | bash
+```
+
+This clones the repo into `~/.local/share/antigravity-cli-hub`, builds it, puts `agy-cli-hub` in `~/.local/bin`, and opens the setup wizard right away. It still needs `git`, Node.js 20+, and `npm` under the hood. Pass `AGY_SKIP_SETUP=1` if you want to install without launching the wizard.
+
+### Install with `npm`
+
+```bash
+npm install -g github:dakshagrawa/antigravity-cli-hub
 agy-cli-hub setup
 ```
 
-*(Alternative via npm: `npm install -g github:dakshagrawa/antigravity-cli-hub && agy-cli-hub setup`)*
+<details>
+<summary>Build from source instead</summary>
 
-`agy-cli-hub setup` checks your environment, configures the bridge, optionally installs & starts the `systemd --user` background service, and gives you:
-- **Local / CLI mode:** Ready-to-use `http://127.0.0.1:9122/mcp` endpoint + Bearer token (zero external tools required).
-- **Gemini Web / Mobile mode:** Exact copy-paste **Cloudflare Tunnel** ingress snippet and **Connected Apps** instructions (only requires a free Cloudflare account + `cloudflared` to expose public HTTPS on your domain — see [docs/SETUP.md](docs/SETUP.md) for the full walkthrough).
-
-> **Note on `bwrap` (Bubblewrap):** You do **not** need to install or configure it manually. If `bwrap` is already on your Linux system, `agy-cli-hub` uses it automatically behind the scenes to keep `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, SOPS keys, and bridge config hidden while letting commands write freely to `~` and `/tmp`. If it's unavailable, `agy-cli-hub` automatically falls back to a strict allowlist of safe commands.
-
-## Prerequisites
-
-- **Node.js `>=20`** (tested on Node 22 & 24)
-- **[Google Antigravity CLI (`agy`)](https://antigravity.google)** signed in locally (only needed for the 6 `agy_*` tools)
-- **Optional (Gemini Web/Mobile only):** Free Cloudflare account + `cloudflared` + Cloudflare Access
-- **Optional (automatic when present):** Linux `bubblewrap` (`bwrap`) for OS-level secret-directory hiding
-
-### Install from Source (Alternative)
 ```bash
 git clone https://github.com/dakshagrawa/antigravity-cli-hub.git
 cd antigravity-cli-hub
 npm install
 npm run build
-npm link   # puts `agy-cli-hub` in your PATH
+npm link
+agy-cli-hub setup
 ```
 
-## Connecting Gemini
+</details>
 
-- **Gemini Web / Mobile (`gemini.google.com`):**
-  1. Go to **Settings** → **Connected Apps** → **Add a custom app**
-  2. Name it: **`Antigravity CLI Bridge`**
-  3. Paste: **`https://agy.yourdomain.com/mcp`**
-  4. Sign in via Cloudflare Access and click **Allow**, then `@`-mention it in chat.
-- **Gemini CLI / API / Scripts (Bearer token):**
-  ```bash
-  agy-cli-hub token create my-cli
-  ```
+### What `agy-cli-hub setup` does
 
-## All 12 MCP Tools
+The wizard checks your machine (`node`, `agy`, `bwrap`, `cloudflared`, and `systemd --user`), saves your config to `~/.config/agy-mcp-bridge/config.json`, and offers to install and start the background service for you.
 
-### Antigravity (`agy`) Orchestration Tools (6)
-| Tool | Purpose |
+If you pick **local mode**, you are done as soon as the wizard prints your Bearer token. If you pick **Gemini Web/Mobile mode**, it prints the exact Cloudflare Tunnel snippet for your domain so you can expose HTTPS safely over Cloudflare's free tier (full walkthrough in [docs/SETUP.md](docs/SETUP.md)).
+
+> **About `bwrap` (Bubblewrap):** You do not need to install or configure it yourself. If your Linux system already has `bwrap`, commands run with your home folder and `/tmp` writable while `/etc`, `/usr`, and your secret directories (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, `~/.config/sops`, `~/.config/agy-mcp-bridge`) stay read-only or hidden. If `bwrap` is not available, commands fall back automatically to a strict allowlist.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph Clients["Clients"]
+    GW["Gemini Web / Mobile"]
+    CLI["Gemini CLI / API / Scripts"]
+  end
+
+  subgraph Edge["Cloudflare (free tier)"]
+    CFA["Cloudflare Access\n(/authorize only)"]
+    TUN["Cloudflare Tunnel"]
+  end
+
+  subgraph Local["Your Linux machine (127.0.0.1:9122)"]
+    SRV["agy-cli-hub\n(/mcp)"]
+    AGY["agy CLI\n(max 2 jobs)"]
+    DESK["Desktop tools"]
+  end
+
+  GW -->|"1. Browser login"| CFA --> TUN --> SRV
+  GW -->|"2. Token + MCP calls"| TUN
+  CLI -->|"Bearer token"| TUN
+  SRV --> AGY
+  SRV --> DESK
+```
+
+## Connect Gemini
+
+**Gemini Web and Mobile (`gemini.google.com`)**
+
+1. Open **Settings**, then **Connected Apps**, then **Add a custom app**.
+2. Name it `Antigravity CLI Bridge`.
+3. Paste `https://agy.yourdomain.com/mcp`.
+4. Sign in through Cloudflare Access and click **Allow**.
+5. Type `@` in a chat to call it.
+
+**Gemini CLI, API scripts, or other local MCP clients**
+
+Create a revocable Bearer token (it prints once; only the SHA-256 hash is saved):
+
+```bash
+agy-cli-hub token create my-cli
+```
+
+Send it in `Authorization: Bearer <token>` to `https://agy.yourdomain.com/mcp` or `http://127.0.0.1:9122/mcp`.
+
+## Tools
+
+### Antigravity session tools
+
+| Tool | What it does |
 | :--- | :--- |
-| `agy_list_sessions` | List saved `agy` CLI sessions and currently running bridge jobs |
-| `agy_start_session` | Start a new `agy` session in a folder under `allowedRoots` (hybrid sync wait up to `waitSeconds`, otherwise returns `status: "running"` with `jobId`) |
-| `agy_send_message` | Send a follow-up prompt to an existing `agy` session by `conversationId` |
-| `agy_get_job` | Poll status, streamed progress tail, and final output of a running/finished job |
-| `agy_cancel_job` | Cleanly terminate a running `agy` job (`SIGTERM`, then `SIGKILL`) |
-| `agy_read_session` | Read bounded recent output or transcript from an `agy` session |
+| `agy_list_sessions` | Lists saved `agy` CLI sessions and active jobs running through the bridge. |
+| `agy_start_session` | Starts a new `agy` session inside `allowedRoots`. Waits up to `waitSeconds` for quick replies, or returns a `jobId` you can poll. |
+| `agy_send_message` | Sends a follow-up prompt to an existing `agy` session by `conversationId`. |
+| `agy_get_job` | Checks status, recent output lines, and the final reply for a running or finished job. |
+| `agy_cancel_job` | Stops a running `agy` job (`SIGTERM`, then `SIGKILL`). |
+| `agy_read_session` | Reads recent output or transcript text from an `agy` session. |
 
-### Desktop Tools (6)
-| Tool | Purpose |
+### Desktop tools
+
+| Tool | What it does |
 | :--- | :--- |
-| `desktop_system_status` | Return CPU load, RAM, uptime, display session, sandbox status, and active `agy` jobs |
-| `desktop_files_list` | List files/directories inside `allowedRoots` (automatically skips blocked secret paths) |
-| `desktop_file_read` | Read a text file or line range inside `allowedRoots` (max 100 KB) |
-| `desktop_file_write` | Create, overwrite, or apply targeted find/replace edits inside `allowedRoots` |
-| `desktop_run_command` | Run commands with writable `allowedRoots` & `/tmp`, read-only OS root, stripped env, and hidden secret directories (automatic `bwrap` or allowlist fallback) |
-| `desktop_open` | Open an `http(s)://` URL or allowed local file on the desktop via `xdg-open` |
+| `desktop_system_status` | Reports load average, memory, uptime, display session, sandbox mode, and active `agy` jobs. |
+| `desktop_files_list` | Lists files inside `allowedRoots` while skipping blocked credential paths. |
+| `desktop_file_read` | Reads a text file or line range inside `allowedRoots` (up to 100 KB). |
+| `desktop_file_write` | Creates, overwrites, or runs a targeted find/replace edit inside `allowedRoots`. |
+| `desktop_run_command` | Runs a command with writable `allowedRoots` and `/tmp`, a read-only OS root, stripped environment variables, and hidden secret folders. |
+| `desktop_open` | Opens an `http(s)` URL or allowed local file with `xdg-open`. |
+
+## CLI commands
+
+```bash
+agy-cli-hub setup                  # Interactive first-time setup
+agy-cli-hub update                 # Pull the latest version, rebuild, and restart
+agy-cli-hub start                  # Run the server on 127.0.0.1:<port>
+agy-cli-hub token create [label]   # Mint a revocable Bearer token
+agy-cli-hub revoke-all             # Immediately revoke all tokens and sessions
+agy-cli-hub install-service        # Write the systemd --user unit and control script
+agy-mcp-bridge-ctl status          # start | stop | restart | status | logs
+```
+
+`antigravity-cli-hub` and `agy-mcp-bridge` are also installed as aliases for the same binary.
 
 ## Security
 
-See **[SECURITY.md](SECURITY.md)** for the full security policy, vulnerability reporting via GitHub Security Advisories, and hardening guide. Key defaults:
-- Hard-coded to bind `127.0.0.1` only.
-- OAuth 2.1 + PKCE (`S256`) + Cloudflare Access MFA verification on `/authorize`, strict `redirect_uri` allowlist, anti-clickjacking headers (`X-Frame-Options: DENY`, strict `CSP`).
-- Symlink-safe path jail + credential denylist + automatic `bwrap` secret-directory hiding.
-- Max `2` concurrent `agy` jobs, 10-minute turn timeout, append-only `audit.jsonl`, and instant `agy-cli-hub revoke-all` kill-switch.
+Full details and vulnerability reporting live in [SECURITY.md](SECURITY.md). The short version:
 
-## Configuration (`~/.config/agy-mcp-bridge/config.json`)
+- The server only binds to `127.0.0.1`. It refuses `0.0.0.0`.
+- Browser login on `/authorize` verifies your Cloudflare Access JWT and sets `X-Frame-Options: DENY` and a strict CSP. Dynamic client registration only accepts redirect URIs in your allowlist, and PKCE (`S256`) is mandatory.
+- File tools resolve symlinks with `realpath` before checking `allowedRoots`, and block `.env`, `.env.*`, `*.pem`, `*.key`, `.ssh`, `.gnupg`, `.aws`, `.cloudflared`, `.config/sops`, `.config/agy-mcp-bridge`, `/etc`, `/root`, `/proc`, and `/sys`.
+- Remote callers cannot pass `--dangerously-skip-permissions`, raise `agyMaxMode`, or toggle `agySandbox`. Concurrent `agy` jobs are capped at 2 by default.
+- Every tool call is logged to `~/.local/state/agy-mcp-bridge/audit.jsonl` without raw tokens. `agy-cli-hub revoke-all` kills every active Bearer, refresh, and JWT token immediately.
 
-| Key | Default | Description |
+<details>
+<summary>Configuration reference (<code>~/.config/agy-mcp-bridge/config.json</code>)</summary>
+
+| Key | Default | What it controls |
 | :--- | :--- | :--- |
 | `port` | `9122` | Localhost port |
-| `publicBaseUrl` | `http://127.0.0.1:9122` | Public HTTPS URL of your bridge |
-| `allowedRoots` | `["~"]` | Directories accessible to file tools and commands |
-| `maxConcurrentAgyJobs` | `2` | Cap on simultaneous `agy` child processes |
-| `agyTurnTimeoutMs` | `600000` | Per-turn `agy` timeout in ms (10 min) |
-| `agyMaxMode` | `"accept-edits"` | Ceiling mode (`"plan"` or `"accept-edits"`) |
-| `agySandbox` | `false` | Whether to pass `--sandbox` to `agy` CLI (set `true` for stricter isolation) |
+| `publicBaseUrl` | `http://127.0.0.1:9122` | Public HTTPS URL for OAuth metadata |
+| `allowedRoots` | `["~"]` | Folders file tools and commands can touch |
+| `maxConcurrentAgyJobs` | `2` | Maximum simultaneous `agy` child processes |
+| `agyTurnTimeoutMs` | `600000` | Per-turn `agy` timeout in ms (10 minutes) |
+| `agyMaxMode` | `"accept-edits"` | Permission ceiling (`"plan"` or `"accept-edits"`) |
+| `agySandbox` | `false` | Pass `--sandbox` to `agy` CLI (`true` for stricter isolation) |
 | `sessionScope` | `"allowed_roots"` | `"allowed_roots"`, `"bridge_only"`, or `"all"` |
-| `cfAccessTeam` | `""` | Cloudflare Access team name (e.g. `myteam`) |
-| `cfAccessAud` | `""` | Cloudflare Access App AUD tag protecting `/authorize` |
-| `allowedRedirectUris` | Google Gemini + localhost | Allowed OAuth DCR redirect URI patterns |
+| `cfAccessTeam` | `""` | Cloudflare Access team subdomain |
+| `cfAccessAud` | `""` | Cloudflare Access Application AUD tag for `/authorize` |
+| `allowedRedirectUris` | Gemini + localhost | Allowed OAuth redirect URI patterns |
 
-## CLI Reference
+</details>
 
-```bash
-agy-cli-hub setup                   # Interactive guided setup wizard
-agy-cli-hub update                  # Pull latest version, rebuild & restart service
-agy-cli-hub init [options]          # Non-interactive config update
-agy-cli-hub start                   # Run HTTP server on 127.0.0.1:<port>
-agy-cli-hub token create [label]    # Mint a revocable Bearer token
-agy-cli-hub revoke-all              # Immediately revoke all tokens & sessions
-agy-cli-hub install-service         # Write systemd --user unit & agy-mcp-bridge-ctl
-agy-mcp-bridge-ctl start|stop|restart|status|logs
-```
+## Requirements
 
-*(Aliases `antigravity-cli-hub` and `agy-mcp-bridge` also point to the same CLI binary.)*
+- Node.js 20 or newer (CI runs on 22 and 24)
+- `git` (for `install.sh` and `agy-cli-hub update`)
+- Google Antigravity CLI (`agy`), only needed if you use the `agy_*` tools
+- Free Cloudflare account + `cloudflared`, only needed if connecting from Gemini Web/Mobile
 
 ## Development
 

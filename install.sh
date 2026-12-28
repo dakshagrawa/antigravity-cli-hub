@@ -45,7 +45,13 @@ case ":$PATH:" in
     ;;
 esac
 
-echo ""
-echo "Next steps:"
-echo "  agy-cli-hub setup    # first-time guided setup"
-echo "  agy-cli-hub update   # update to the latest version anytime"
+if [ "${AGY_SKIP_SETUP:-0}" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+  echo ""
+  echo "Launching guided setup..."
+  "$BIN_DIR/agy-cli-hub" setup </dev/tty
+else
+  echo ""
+  echo "Next steps:"
+  echo "  agy-cli-hub setup    # first-time guided setup"
+  echo "  agy-cli-hub update   # update to the latest version anytime"
+fi

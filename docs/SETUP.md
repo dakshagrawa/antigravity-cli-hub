@@ -4,25 +4,31 @@ This guide walks through exposing `agy-cli-hub` at `https://agy.yourdomain.com/m
 
 ## 1. Install `agy-cli-hub`
 
+**One-line install & setup (`curl` — recommended):**
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dakshagrawa/antigravity-cli-hub/main/install.sh | bash
 ```
 
-Or via npm:
+*(Installs into `~/.local/share/antigravity-cli-hub`, symlinks `~/.local/bin/agy-cli-hub`, and launches `agy-cli-hub setup` automatically. Pass `AGY_SKIP_SETUP=1` to skip launching setup.)*
+
+**Or install with `npm`:**
 
 ```bash
 npm install -g github:dakshagrawa/antigravity-cli-hub
+agy-cli-hub setup
 ```
 
-Or from source:
+**Or build from source:**
 
 ```bash
 git clone https://github.com/dakshagrawa/antigravity-cli-hub.git
 cd antigravity-cli-hub
 npm install && npm run build && npm link
+agy-cli-hub setup
 ```
 
-*(Run `agy-cli-hub update` anytime to update to the latest release and restart the service.)*
+*(Run `agy-cli-hub update` anytime to pull the latest version, rebuild, and restart the service.)*
 
 ## 2. Create a Cloudflare Tunnel (if you don't already have one)
 
