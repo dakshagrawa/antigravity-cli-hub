@@ -1,8 +1,8 @@
 # Antigravity-CLI Hub
-Lightweight, free, open-source (MIT), self-hosted **Streamable HTTP MCP bridge** that connects **Gemini Web/Mobile** (Connected Apps), **Gemini CLI**, **Gemini API / ADK**, and other MCP clients to your local **Google Antigravity (`agy`)** CLI sessions and **Linux desktop**.
+Lightweight, free, open-source (MIT), self-hosted **Streamable HTTP MCP bridge** (**`Antigravity CLI Bridge`** in Gemini) that connects **Gemini Web/Mobile** (Connected Apps), **Gemini CLI**, **Gemini API / ADK**, and other MCP clients to your local **Google Antigravity (`agy`)** CLI sessions and **Linux desktop**.
 
 - **Zero AI cost to run:** Just one small Node.js process (~40 MB RAM) with 3 runtime dependencies (`@modelcontextprotocol/sdk`, `zod`, `jose`).
-- **Modifiable yet safe:** Lets your agent freely modify files and run dev tools across your home directory (`~`) and `/tmp`, while system directories (`/etc`, `/usr`) stay read-only under `bwrap` and sensitive credential folders (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, SOPS keys, bridge secrets, `.env*`) stay hidden and blocked.
+- **Modifiable yet safe:** Lets your agent freely modify files and run dev tools across your home directory (`~`) and `/tmp`, while system directories (`/etc`, `/usr`) stay read-only and sensitive credential folders (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, SOPS keys, bridge secrets, `.env*`) stay hidden and blocked.
 - **No paid IdP needed:** Built-in **OAuth 2.1 + PKCE (`S256`) + Dynamic Client Registration** where `/authorize` sits behind **Cloudflare Access MFA**, plus revocable static Bearer tokens for CLI/API clients.
 
 ## Architecture
@@ -20,9 +20,9 @@ flowchart LR
   end
 
   subgraph Local["Your Linux Machine (127.0.0.1:9122)"]
-    SRV["agy-mcp-bridge<br/>(Streamable HTTP /mcp)"]
+    SRV["agy-cli-hub<br/>(Streamable HTTP /mcp)"]
     AGY["Antigravity CLI (agy)<br/>(max 2 concurrent jobs)"]
-    DESK["Desktop Engine<br/>(bwrap: writable ~ & /tmp,<br/>hidden secret dirs)"]
+    DESK["Desktop Engine<br/>(writable ~ & /tmp,<br/>hidden secret dirs)"]
   end
 
   GW -->|"1. Browser OAuth /authorize"| CFA --> TUN --> SRV
@@ -32,60 +32,50 @@ flowchart LR
   SRV --> DESK
 ```
 
+## Quick Start (2 Commands)
+
+Install directly from GitHub with `curl` *(uses `git` + `node`/`npm` ≥ 20 under the hood)* and run the guided setup wizard:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dakshagrawa/antigravity-cli-hub/main/install.sh | bash
+agy-cli-hub setup
+```
+
+*(Alternative via npm: `npm install -g github:dakshagrawa/antigravity-cli-hub && agy-cli-hub setup`)*
+
+`agy-cli-hub setup` checks your environment, configures the bridge, optionally installs & starts the `systemd --user` background service, and gives you:
+- **Local / CLI mode:** Ready-to-use `http://127.0.0.1:9122/mcp` endpoint + Bearer token (zero external tools required).
+- **Gemini Web / Mobile mode:** Exact copy-paste **Cloudflare Tunnel** ingress snippet and **Connected Apps** instructions (only requires a free Cloudflare account + `cloudflared` to expose public HTTPS on your domain — see [docs/SETUP.md](docs/SETUP.md) for the full walkthrough).
+
+> **Note on `bwrap` (Bubblewrap):** You do **not** need to install or configure it manually. If `bwrap` is already on your Linux system, `agy-cli-hub` uses it automatically behind the scenes to keep `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, SOPS keys, and bridge config hidden while letting commands write freely to `~` and `/tmp`. If it's unavailable, `agy-cli-hub` automatically falls back to a strict allowlist of safe commands.
+
 ## Prerequisites
 
 - **Node.js `>=20`** (tested on Node 22 & 24)
-- **Linux** (recommended with `bubblewrap` / `/usr/bin/bwrap` for OS-level secret hiding; falls back fail-closed to a strict command allowlist if `bwrap` user namespaces are unavailable)
 - **[Google Antigravity CLI (`agy`)](https://antigravity.google)** signed in locally (only needed for the 6 `agy_*` tools)
-- **Cloudflare account + domain** with **Cloudflare Tunnel (`cloudflared`)** & **Cloudflare Access** (Free tier) if connecting from cloud clients like `gemini.google.com`
+- **Optional (Gemini Web/Mobile only):** Free Cloudflare account + `cloudflared` + Cloudflare Access
+- **Optional (automatic when present):** Linux `bubblewrap` (`bwrap`) for OS-level secret-directory hiding
 
-## Install
-
-### Option 1: Install globally directly from GitHub
-```bash
-npm install -g github:dakshagrawa/antigravity-cli-hub
-```
-
-### Option 2: Clone and build from source
+### Install from Source (Alternative)
 ```bash
 git clone https://github.com/dakshagrawa/antigravity-cli-hub.git
 cd antigravity-cli-hub
 npm install
 npm run build
-npm link   # optional: puts `agy-mcp-bridge` in your PATH
+npm link   # puts `agy-cli-hub` in your PATH
 ```
 
-## Quick Start
+## Connecting Gemini
 
-1. **Initialize configuration** (stored privately in `~/.config/agy-mcp-bridge/config.json` with `0600` permissions):
-   ```bash
-   agy-mcp-bridge init \
-     --public-url https://agy.yourdomain.com \
-     --cf-team your-team-name \
-     --cf-aud YOUR_CLOUDFLARE_ACCESS_AUD_TAG
-   ```
-   *(See [docs/SETUP.md](docs/SETUP.md) for the exact step-by-step Cloudflare DNS, Tunnel, and Access setup.)*
-
-2. **Install & start as a lightweight background service (Linux `systemd --user`):**
-   ```bash
-   agy-mcp-bridge install-service
-   systemctl --user daemon-reload
-   systemctl --user enable --now agy-mcp-bridge.service
-   agy-mcp-bridge-ctl status
-   ```
-
-3. **Connect Gemini Web / Mobile (`gemini.google.com`):**
-   - Go to **Settings** → **Connected Apps** → **Add a custom app**
-   - Name it: **`Antigravity CLI Bridge`**
-   - Paste: **`https://agy.yourdomain.com/mcp`**
-   - Complete your Cloudflare Access sign-in and click **Allow**
-   - In any chat, type `@` and select your app to call its tools.
-
-4. **Connect Gemini CLI, scripts, or Hermes (Bearer token):**
-   ```bash
-   agy-mcp-bridge token create my-cli
-   ```
-   *(The token is printed once; only its SHA-256 hash is stored in `~/.config/agy-mcp-bridge/tokens.json`.)*
+- **Gemini Web / Mobile (`gemini.google.com`):**
+  1. Go to **Settings** → **Connected Apps** → **Add a custom app**
+  2. Name it: **`Antigravity CLI Bridge`**
+  3. Paste: **`https://agy.yourdomain.com/mcp`**
+  4. Sign in via Cloudflare Access and click **Allow**, then `@`-mention it in chat.
+- **Gemini CLI / API / Scripts (Bearer token):**
+  ```bash
+  agy-cli-hub token create my-cli
+  ```
 
 ## All 12 MCP Tools
 
@@ -106,17 +96,16 @@ npm link   # optional: puts `agy-mcp-bridge` in your PATH
 | `desktop_files_list` | List files/directories inside `allowedRoots` (automatically skips blocked secret paths) |
 | `desktop_file_read` | Read a text file or line range inside `allowedRoots` (max 100 KB) |
 | `desktop_file_write` | Create, overwrite, or apply targeted find/replace edits inside `allowedRoots` |
-| `desktop_run_command` | Run commands with writable `allowedRoots` & `/tmp`, read-only OS root, stripped env, and hidden secret directories via `bwrap` |
+| `desktop_run_command` | Run commands with writable `allowedRoots` & `/tmp`, read-only OS root, stripped env, and hidden secret directories (automatic `bwrap` or allowlist fallback) |
 | `desktop_open` | Open an `http(s)://` URL or allowed local file on the desktop via `xdg-open` |
 
-## Security Model
+## Security
 
-- **Localhost only:** Hard-coded to bind `127.0.0.1` (never `0.0.0.0`).
-- **Owner-only OAuth 2.1:** `GET`/`POST /authorize` verifies `Cf-Access-Jwt-Assertion` against your Cloudflare Access JWKS (`issuer` + `audience`). `POST /register` enforces a strict `allowedRedirectUris` allowlist; PKCE `S256` is mandatory.
-- **OS-level secret hiding (`bwrap`):** System root (`/`) is mounted read-only; `allowedRoots` (default `~`) and `/tmp` are writable; `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, `~/.config/sops`, and `~/.config/agy-mcp-bridge` are overlaid with empty `--tmpfs` mounts; child environment variables are stripped of host tokens.
-- **Symlink-safe path jail & denylist:** File tools resolve symlinks via `realpath` before checking `allowedRoots` and block `.env`, `.env.*`, `*.pem`, `*.key`, `.ssh`, `.gnupg`, `.aws`, `.cloudflared`, `.config/sops`, `.config/agy-mcp-bridge`, `/etc`, `/root`, `/proc`, and `/sys`.
-- **Resource & permission ceilings:** Max `2` concurrent `agy` jobs by default, 10-minute turn timeout, `--dangerously-skip-permissions` is never exposed or passed, and remote callers cannot exceed `agyMaxMode` or toggle `agySandbox`.
-- **Audit & instant kill-switch:** Every tool call is logged (without secrets/tokens) to `~/.local/state/agy-mcp-bridge/audit.jsonl`. Run `agy-mcp-bridge revoke-all` to immediately invalidate all Bearer, refresh, and active JWT access tokens.
+See **[SECURITY.md](SECURITY.md)** for the full security policy, vulnerability reporting via GitHub Security Advisories, and hardening guide. Key defaults:
+- Hard-coded to bind `127.0.0.1` only.
+- OAuth 2.1 + PKCE (`S256`) + Cloudflare Access MFA verification on `/authorize`, strict `redirect_uri` allowlist, anti-clickjacking headers (`X-Frame-Options: DENY`, strict `CSP`).
+- Symlink-safe path jail + credential denylist + automatic `bwrap` secret-directory hiding.
+- Max `2` concurrent `agy` jobs, 10-minute turn timeout, append-only `audit.jsonl`, and instant `agy-cli-hub revoke-all` kill-switch.
 
 ## Configuration (`~/.config/agy-mcp-bridge/config.json`)
 
@@ -137,13 +126,17 @@ npm link   # optional: puts `agy-mcp-bridge` in your PATH
 ## CLI Reference
 
 ```bash
-agy-mcp-bridge init [options]       # Initialize or update config.json
-agy-mcp-bridge start                # Run HTTP server on 127.0.0.1:<port>
-agy-mcp-bridge token create [label] # Mint a revocable Bearer token
-agy-mcp-bridge revoke-all           # Immediately revoke all tokens & sessions
-agy-mcp-bridge install-service      # Write systemd --user unit & agy-mcp-bridge-ctl
+agy-cli-hub setup                   # Interactive guided setup wizard
+agy-cli-hub update                  # Pull latest version, rebuild & restart service
+agy-cli-hub init [options]          # Non-interactive config update
+agy-cli-hub start                   # Run HTTP server on 127.0.0.1:<port>
+agy-cli-hub token create [label]    # Mint a revocable Bearer token
+agy-cli-hub revoke-all              # Immediately revoke all tokens & sessions
+agy-cli-hub install-service         # Write systemd --user unit & agy-mcp-bridge-ctl
 agy-mcp-bridge-ctl start|stop|restart|status|logs
 ```
+
+*(Aliases `antigravity-cli-hub` and `agy-mcp-bridge` also point to the same CLI binary.)*
 
 ## Development
 

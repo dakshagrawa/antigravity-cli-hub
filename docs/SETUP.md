@@ -1,8 +1,14 @@
 # Detailed Setup Guide (`antigravity-cli-hub` / Antigravity CLI Bridge)
 
-This guide walks through exposing `agy-mcp-bridge` at `https://agy.yourdomain.com/mcp` for **$0/month** using Cloudflare's free tier (Tunnel + Access MFA).
+This guide walks through exposing `agy-cli-hub` at `https://agy.yourdomain.com/mcp` for **$0/month** using Cloudflare's free tier (Tunnel + Access MFA).
 
-## 1. Install `agy-mcp-bridge`
+## 1. Install `agy-cli-hub`
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dakshagrawa/antigravity-cli-hub/main/install.sh | bash
+```
+
+Or via npm:
 
 ```bash
 npm install -g github:dakshagrawa/antigravity-cli-hub
@@ -15,6 +21,8 @@ git clone https://github.com/dakshagrawa/antigravity-cli-hub.git
 cd antigravity-cli-hub
 npm install && npm run build && npm link
 ```
+
+*(Run `agy-cli-hub update` anytime to update to the latest release and restart the service.)*
 
 ## 2. Create a Cloudflare Tunnel (if you don't already have one)
 
@@ -58,13 +66,21 @@ Why path-scope `/authorize`?
 
 ## 4. Initialize & Start the Bridge
 
+Run the guided wizard:
+
 ```bash
-agy-mcp-bridge init \
+agy-cli-hub setup
+```
+
+Or configure non-interactively:
+
+```bash
+agy-cli-hub init \
   --public-url https://agy.yourdomain.com \
   --cf-team <YOUR_TEAM> \
   --cf-aud <AUD_TAG>
 
-agy-mcp-bridge install-service
+agy-cli-hub install-service
 systemctl --user daemon-reload
 systemctl --user enable --now agy-mcp-bridge.service
 ```
@@ -92,7 +108,7 @@ curl -sSI -X POST https://agy.yourdomain.com/mcp | grep -iE '^(HTTP/|www-authent
 ## 6. Test with a Bearer Token or MCP Inspector
 
 ```bash
-TOKEN="$(agy-mcp-bridge token create verify-tmp)"
+TOKEN="$(agy-cli-hub token create verify-tmp)"
 curl -sS -X POST https://agy.yourdomain.com/mcp \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -100,7 +116,7 @@ curl -sS -X POST https://agy.yourdomain.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
 # Revoke when done testing (or anytime)
-agy-mcp-bridge revoke-all
+agy-cli-hub revoke-all
 ```
 
 ## 7. Connect Gemini Web / Mobile
@@ -108,12 +124,12 @@ agy-mcp-bridge revoke-all
 1. Open **gemini.google.com** → **Settings** → **Connected Apps** → **Add a custom app**.
 2. Name it: **`Antigravity CLI Bridge`**
 3. Enter: **`https://agy.yourdomain.com/mcp`**
-3. Sign in with Cloudflare Access and click **Allow**.
-4. Mention your app with `@` in chat.
+4. Sign in with Cloudflare Access and click **Allow**.
+5. Mention your app with `@` in chat.
 
 ## Troubleshooting
 
 - **Bridge won't start:** Check `agy-mcp-bridge-ctl logs`.
-- **Want stricter `agy` isolation?** Run `agy-mcp-bridge init --agy-sandbox` and `agy-mcp-bridge-ctl restart`.
+- **Want stricter `agy` isolation?** Run `agy-cli-hub init --agy-sandbox` and `agy-mcp-bridge-ctl restart`.
 - **`desktop_run_command` shows `"sandboxMode": "allowlist"`:** Your kernel/container blocks `bwrap` user namespaces; install/enable unprivileged user namespaces if you want full `bwrap` isolation across arbitrary binaries.
 - **Need to allow another OAuth client redirect URI?** Edit `allowedRedirectUris` in `~/.config/agy-mcp-bridge/config.json` and restart.
