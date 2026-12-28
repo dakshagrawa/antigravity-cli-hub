@@ -1,5 +1,4 @@
-# antigravity-cli-hub (Antigravity CLI Bridge)
-
+# Antigravity-CLI Hub
 Lightweight, free, open-source (MIT), self-hosted **Streamable HTTP MCP bridge** that connects **Gemini Web/Mobile** (Connected Apps), **Gemini CLI**, **Gemini API / ADK**, and other MCP clients to your local **Google Antigravity (`agy`)** CLI sessions and **Linux desktop**.
 
 - **Zero AI cost to run:** Just one small Node.js process (~40 MB RAM) with 3 runtime dependencies (`@modelcontextprotocol/sdk`, `zod`, `jose`).
