@@ -1,4 +1,4 @@
-# antigravity-mcp-hub (Antigravity CLI Bridge)
+# antigravity-cli-hub (Antigravity CLI Bridge)
 
 Lightweight, free, open-source (MIT), self-hosted **Streamable HTTP MCP bridge** that connects **Gemini Web/Mobile** (Connected Apps), **Gemini CLI**, **Gemini API / ADK**, and other MCP clients to your local **Google Antigravity (`agy`)** CLI sessions and **Linux desktop**.
 
@@ -44,13 +44,13 @@ flowchart LR
 
 ### Option 1: Install globally directly from GitHub
 ```bash
-npm install -g github:dakshagrawa/antigravity-mcp-hub
+npm install -g github:dakshagrawa/antigravity-cli-hub
 ```
 
 ### Option 2: Clone and build from source
 ```bash
-git clone https://github.com/dakshagrawa/antigravity-mcp-hub.git
-cd antigravity-mcp-hub
+git clone https://github.com/dakshagrawa/antigravity-cli-hub.git
+cd antigravity-cli-hub
 npm install
 npm run build
 npm link   # optional: puts `agy-mcp-bridge` in your PATH

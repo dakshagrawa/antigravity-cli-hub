@@ -1,18 +1,18 @@
-# Detailed Setup Guide (`antigravity-mcp-hub` / Antigravity CLI Bridge)
+# Detailed Setup Guide (`antigravity-cli-hub` / Antigravity CLI Bridge)
 
 This guide walks through exposing `agy-mcp-bridge` at `https://agy.yourdomain.com/mcp` for **$0/month** using Cloudflare's free tier (Tunnel + Access MFA).
 
 ## 1. Install `agy-mcp-bridge`
 
 ```bash
-npm install -g github:dakshagrawa/antigravity-mcp-hub
+npm install -g github:dakshagrawa/antigravity-cli-hub
 ```
 
 Or from source:
 
 ```bash
-git clone https://github.com/dakshagrawa/antigravity-mcp-hub.git
-cd antigravity-mcp-hub
+git clone https://github.com/dakshagrawa/antigravity-cli-hub.git
+cd antigravity-cli-hub
 npm install && npm run build && npm link
 ```
 

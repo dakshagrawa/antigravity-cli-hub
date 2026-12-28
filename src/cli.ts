@@ -13,7 +13,7 @@ const argv = process.argv.slice(2);
 const cmd = argv[0];
 
 function printHelp(): void {
-  console.log(`antigravity-mcp-hub (Antigravity CLI Bridge) — Self-hosted Streamable HTTP MCP bridge for Antigravity (agy)
+  console.log(`antigravity-cli-hub (Antigravity CLI Bridge) — Self-hosted Streamable HTTP MCP bridge for Antigravity (agy)
 
 Usage:
   agy-mcp-bridge init [options]       Initialize or update ~/.config/agy-mcp-bridge/config.json
