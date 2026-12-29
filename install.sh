@@ -33,11 +33,11 @@ npm run build --prefix "$INSTALL_DIR"
 chmod +x "$INSTALL_DIR/dist/cli.js"
 
 mkdir -p "$BIN_DIR"
+rm -f "$BIN_DIR/agy-cli-hub"
 ln -sf "$INSTALL_DIR/dist/cli.js" "$BIN_DIR/agyhub"
-ln -sf "$INSTALL_DIR/dist/cli.js" "$BIN_DIR/agy-cli-hub"
 
 echo ""
-echo "Installed agyhub -> $BIN_DIR/agyhub (alias: agy-cli-hub)"
+echo "Installed agyhub -> $BIN_DIR/agyhub"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)

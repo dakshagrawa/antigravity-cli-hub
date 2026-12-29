@@ -212,6 +212,18 @@ export class AuthManager {
     return token;
   }
 
+  listTokens(): Array<{ id: string; label: string; createdAt: string }> {
+    return this.loadTokens().map(({ id, label, createdAt }) => ({ id, label, createdAt }));
+  }
+
+  revokeToken(idOrLabel: string): boolean {
+    const tokens = this.loadTokens();
+    const filtered = tokens.filter((t) => t.id !== idOrLabel && t.label !== idOrLabel);
+    if (filtered.length === tokens.length) return false;
+    this.saveTokens(filtered);
+    return true;
+  }
+
   revokeAll(): void {
     this.saveTokens([]);
     const state = this.loadOAuthState();

@@ -19,31 +19,93 @@ import {
 const argv = process.argv.slice(2);
 const cmd = argv[0];
 
+const USE_COLOR = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
+const wrap = (code: string, text: string): string =>
+  USE_COLOR ? `\x1b[${code}m${text}\x1b[0m` : text;
+const fmt = {
+  bold: (s: string) => wrap("1", s),
+  dim: (s: string) => wrap("2", s),
+  cyan: (s: string) => wrap("36", s),
+  green: (s: string) => wrap("32", s),
+  yellow: (s: string) => wrap("33", s),
+  red: (s: string) => wrap("31", s),
+};
+
+const SERVICE_NAME = "agy-mcp-bridge.service";
+
+function getPkgRoot(): string {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+}
+
+function getVersionInfo(): { version: string; sha?: string } {
+  const pkgRoot = getPkgRoot();
+  let version = "0.0.0";
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8")) as {
+      version?: string;
+    };
+    if (pkg.version) version = pkg.version;
+  } catch {
+    // fallback
+  }
+  let sha: string | undefined;
+  if (fs.existsSync(path.join(pkgRoot, ".git"))) {
+    const res = spawnSync("git", ["-C", pkgRoot, "rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+    });
+    if (res.status === 0 && res.stdout.trim()) {
+      sha = res.stdout.trim();
+    }
+  }
+  return { version, sha };
+}
+
+function printVersion(): void {
+  const { version, sha } = getVersionInfo();
+  console.log(sha ? `agyhub v${version} (${sha})` : `agyhub v${version}`);
+}
+
 function printHelp(): void {
-  console.log(`agyhub (Antigravity-CLI Hub / Antigravity-CLI Bridge)
+  const { version } = getVersionInfo();
+  console.log(`${fmt.bold(fmt.cyan("agyhub"))} ${fmt.dim(`v${version}`)} ${fmt.dim("— Antigravity-CLI Hub (Antigravity-CLI Bridge)")}
 
-Usage:
-  agyhub                        Show live bridge status and commands
-  agyhub setup                  Interactive guided setup wizard (recommended)
-  agyhub status                 Check bridge health and systemd service
-  agyhub start                  Start the MCP HTTP server in foreground (127.0.0.1 only)
-  agyhub stop                   Stop the background systemd service
-  agyhub restart                Restart the background systemd service
-  agyhub logs                   View recent background service logs
-  agyhub update [--force]       Update to the latest version from GitHub and restart service
-  agyhub init [options]         Initialize or update ~/.config/agy-mcp-bridge/config.json
-  agyhub token create [label]   Mint a revocable static Bearer token (shown once)
-  agyhub revoke-all             Revoke all Bearer tokens and OAuth refresh/access tokens
-  agyhub install-service        Write systemd user unit and agy-mcp-bridge-ctl helper
+${fmt.bold("Usage:")}
+  agyhub <command> [options]
 
-Init options:
+${fmt.bold("Core:")}
+  ${fmt.cyan("agyhub")}                          Show live bridge status and commands
+  ${fmt.cyan("agyhub setup")}                    Interactive guided setup wizard
+  ${fmt.cyan("agyhub status")}                   Check bridge health and systemd service
+  ${fmt.cyan("agyhub doctor")}                   Run environment, config, and endpoint checks
+
+${fmt.bold("Service:")}
+  ${fmt.cyan("agyhub start")}                    Run MCP server in foreground (127.0.0.1 only)
+  ${fmt.cyan("agyhub stop")}                     Stop the background systemd service
+  ${fmt.cyan("agyhub restart")}                  Restart the background systemd service
+  ${fmt.cyan("agyhub logs")} [-f]                View or stream recent service logs
+  ${fmt.cyan("agyhub install-service")}          Write systemd user unit
+
+${fmt.bold("Auth & Config:")}
+  ${fmt.cyan("agyhub config")}                   Show active config path and settings
+  ${fmt.cyan("agyhub token create")} [label]     Mint a revocable Bearer token (shown once)
+  ${fmt.cyan("agyhub token list")}               List active Bearer token labels and IDs
+  ${fmt.cyan("agyhub token revoke")} <id|label>  Revoke a single Bearer token
+  ${fmt.cyan("agyhub revoke-all")}               Revoke all Bearer, refresh, and JWT tokens
+  ${fmt.cyan("agyhub init")} [options]           Non-interactive config update
+
+${fmt.bold("Maintenance:")}
+  ${fmt.cyan("agyhub update")} [--force]         Pull latest release, rebuild, and restart
+  ${fmt.cyan("agyhub uninstall")} [--yes]        Stop service and remove local binary
+  ${fmt.cyan("agyhub version")}, -v, --version   Show version
+  ${fmt.cyan("agyhub help")}, -h, --help         Show this help message
+
+${fmt.bold("Init options:")}
   --public-url <url>    Public HTTPS base URL (e.g. https://agy.yourdomain.com)
-  --cf-team <team>      Cloudflare Access team name (subdomain before .cloudflareaccess.com)
-  --cf-aud <aud>        Cloudflare Access Application AUD tag for /authorize
+  --cf-team <team>      Cloudflare Access team subdomain
+  --cf-aud <aud>        Cloudflare Access 64-char hex AUD tag for /authorize
   --port <port>         Localhost port (default: 9122)
-  --agy-sandbox         Pass --sandbox to agy CLI invocations (default: false)
-  --no-agy-sandbox      Do not pass --sandbox to agy CLI invocations
-  -h, --help            Show this help message`);
+  --agy-sandbox         Pass --sandbox to agy CLI invocations
+  --no-agy-sandbox      Do not pass --sandbox to agy CLI invocations`);
 }
 
 function getFlagValue(args: string[], flag: string): string | undefined {
@@ -65,17 +127,22 @@ function isSystemdUserActive(): boolean {
   return out === "running" || out === "degraded";
 }
 
+function isServiceActive(): boolean {
+  const res = spawnSync("systemctl", ["--user", "is-active", "--quiet", SERVICE_NAME]);
+  return res.status === 0;
+}
+
 function installService(silent = false): { unitPath: string; ctlPath: string } {
   const scriptPath = path.resolve(fileURLToPath(import.meta.url));
   const nodeBin = process.execPath;
   const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
   const unitDir = path.join(xdgConfig, "systemd", "user");
-  const unitPath = path.join(unitDir, "agy-mcp-bridge.service");
+  const unitPath = path.join(unitDir, SERVICE_NAME);
   const localBin = path.join(os.homedir(), ".local", "bin");
   const ctlPath = path.join(localBin, "agy-mcp-bridge-ctl");
 
   const unit = `[Unit]
-Description=Antigravity-CLI Bridge (agy-cli-hub)
+Description=Antigravity-CLI Bridge (agyhub)
 After=network-online.target
 
 [Service]
@@ -92,11 +159,11 @@ WantedBy=default.target
   const ctl = `#!/usr/bin/env bash
 set -euo pipefail
 case "\${1:-status}" in
-  start)   exec systemctl --user start agy-mcp-bridge.service ;;
-  stop)    exec systemctl --user stop agy-mcp-bridge.service ;;
-  restart) exec systemctl --user restart agy-mcp-bridge.service ;;
-  status)  exec systemctl --user status agy-mcp-bridge.service --no-pager ;;
-  logs)    exec journalctl --user -u agy-mcp-bridge.service -n 50 --no-pager ;;
+  start)   exec systemctl --user start ${SERVICE_NAME} ;;
+  stop)    exec systemctl --user stop ${SERVICE_NAME} ;;
+  restart) exec systemctl --user restart ${SERVICE_NAME} ;;
+  status)  exec systemctl --user status ${SERVICE_NAME} --no-pager ;;
+  logs)    exec journalctl --user -u ${SERVICE_NAME} -n 50 --no-pager ;;
   *) echo "Usage: agy-mcp-bridge-ctl {start|stop|restart|status|logs}"; exit 1 ;;
 esac
 `;
@@ -114,8 +181,8 @@ esac
           ctlPath,
           nextSteps: [
             "systemctl --user daemon-reload",
-            "systemctl --user enable --now agy-mcp-bridge.service",
-            "agy-mcp-bridge-ctl status",
+            `systemctl --user enable --now ${SERVICE_NAME}`,
+            "agyhub status",
           ],
         },
         null,
@@ -129,22 +196,111 @@ esac
 function tryEnableService(): boolean {
   const r1 = spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "inherit" });
   if (r1.status !== 0) return false;
-  const r2 = spawnSync("systemctl", ["--user", "enable", "--now", "agy-mcp-bridge.service"], {
+  const r2 = spawnSync("systemctl", ["--user", "enable", "--now", SERVICE_NAME], {
     stdio: "inherit",
   });
   return r2.status === 0;
 }
 
-async function checkLocalHealthz(port: number): Promise<boolean> {
+async function checkUrlHealthz(url: string): Promise<boolean> {
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: controller.signal });
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     return res.ok;
   } catch {
     return false;
   }
+}
+
+async function printStatusBanner(config: BridgeConfig, auth: AuthManager): Promise<boolean> {
+  const healthy = await checkUrlHealthz(`http://127.0.0.1:${config.port}/healthz`);
+  const { version, sha } = getVersionInfo();
+  const verStr = sha ? `v${version} (${sha})` : `v${version}`;
+  const stateLabel = healthy ? fmt.green("● running") : fmt.red("○ stopped");
+  const shield = probeBwrap() ? "bwrap (secret dirs hidden)" : "allowlist (fail-closed)";
+  const tokenCount = auth.listTokens().length;
+
+  console.log(`${fmt.bold(fmt.cyan("agyhub"))} ${fmt.dim(verStr)}  ${stateLabel}`);
+  console.log(`  ${fmt.dim("Local:")}   http://${config.host}:${config.port}/mcp`);
+  console.log(`  ${fmt.dim("Public:")}  ${config.publicBaseUrl}/mcp`);
+  console.log(`  ${fmt.dim("Shield:")}  ${shield} ${fmt.dim("|")} agySandbox=${config.agySandbox}`);
+  console.log(`  ${fmt.dim("Tokens:")}  ${tokenCount} static Bearer token${tokenCount === 1 ? "" : "s"}`);
+  return healthy;
+}
+
+async function runDoctor(config: BridgeConfig): Promise<void> {
+  const ok = (msg: string) => console.log(`  ${fmt.green("✓")} ${msg}`);
+  const warn = (msg: string) => console.log(`  ${fmt.yellow("▲")} ${msg}`);
+  const fail = (msg: string) => console.log(`  ${fmt.red("✗")} ${msg}`);
+
+  console.log(`\n${fmt.bold("agyhub doctor")}\n`);
+
+  const major = Number(process.versions.node.split(".")[0]);
+  if (major >= 20) ok(`Node.js ${process.version}`);
+  else fail(`Node.js ${process.version} (>= 20 required)`);
+
+  if (hasBinary("agy")) ok("Antigravity CLI (agy) found");
+  else warn("Antigravity CLI (agy) not found (desktop tools still work)");
+
+  if (probeBwrap()) ok("bwrap active (secret directories hidden, ~ and /tmp writable)");
+  else warn("bwrap unavailable (using fail-closed command allowlist)");
+
+  if (hasBinary("cloudflared")) {
+    const cfEnv = detectCloudflaredEnvironment();
+    const modeDesc =
+      cfEnv.mode === "token"
+        ? "dashboard-managed --token tunnel"
+        : cfEnv.mode === "local"
+          ? `local config${cfEnv.configPath ? ` (${cfEnv.configPath})` : ""}`
+          : "no running tunnel detected";
+    ok(`cloudflared installed — ${modeDesc}`);
+  } else {
+    warn("cloudflared not installed (only needed for Gemini Web/Mobile)");
+  }
+
+  if (isSystemdUserActive()) {
+    if (isServiceActive()) ok(`systemd --user active (${SERVICE_NAME} running)`);
+    else warn(`systemd --user active (${SERVICE_NAME} not running)`);
+  } else {
+    warn("systemd --user inactive (run foreground with: agyhub start)");
+  }
+
+  const configPath = path.join(config.configDir, "config.json");
+  if (fs.existsSync(configPath)) {
+    const mode = (fs.statSync(configPath).mode & 0o777).toString(8);
+    if (mode === "600") ok(`Config permissions OK (${configPath}, 0600)`);
+    else warn(`Config permissions are 0${mode} (recommended: chmod 600 ${configPath})`);
+  } else {
+    warn(`Config file missing (${configPath})`);
+  }
+
+  if (config.cfAccessTeam) {
+    const norm = normalizeCfTeam(config.cfAccessTeam);
+    if (norm.changed) {
+      warn(`cfAccessTeam "${config.cfAccessTeam}" should be subdomain "${norm.team}"`);
+    } else {
+      ok(`cfAccessTeam OK (${config.cfAccessTeam})`);
+    }
+  }
+  if (config.cfAccessAud) {
+    const aud = validateCfAud(config.cfAccessAud);
+    if (aud.valid) ok("cfAccessAud OK (64-char hex)");
+    else warn(`cfAccessAud invalid: ${aud.warning}`);
+  }
+
+  const localOk = await checkUrlHealthz(`http://127.0.0.1:${config.port}/healthz`);
+  if (localOk) ok(`Local healthz OK (http://127.0.0.1:${config.port}/healthz)`);
+  else fail(`Local healthz unreachable on port ${config.port} (run: agyhub start)`);
+
+  if (config.publicBaseUrl.startsWith("https://")) {
+    const pubOk = await checkUrlHealthz(`${config.publicBaseUrl}/healthz`);
+    if (pubOk) ok(`Public healthz OK (${config.publicBaseUrl}/healthz)`);
+    else fail(`Public healthz unreachable (${config.publicBaseUrl}/healthz)`);
+  }
+
+  console.log("");
 }
 
 async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<void> {
@@ -154,9 +310,11 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     const bwrapOk = probeBwrap();
     const cfOk = hasBinary("cloudflared");
     const systemdOk = isSystemdUserActive();
-    const cfEnv = cfOk ? detectCloudflaredEnvironment() : { mode: "none" as const, existingTunnels: [] };
+    const cfEnv = cfOk
+      ? detectCloudflaredEnvironment()
+      : { mode: "none" as const, existingTunnels: [] };
 
-    console.log("\n=== agy-cli-hub Setup Wizard (Antigravity-CLI Bridge) ===\n");
+    console.log(`\n${fmt.bold(fmt.cyan("=== agyhub Setup Wizard (Antigravity-CLI Bridge) ==="))}\n`);
     console.log("Environment checks:");
     console.log(`  node          : OK (${process.version})`);
     console.log(`  agy CLI       : ${agyOk ? "OK" : "not found (desktop tools still work)"}`);
@@ -174,7 +332,7 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
               : "OK (no running tunnel detected)"
       }`,
     );
-    console.log(`  systemd --user: ${systemdOk ? "OK" : "inactive (run manually with: agy-cli-hub start)"}`);
+    console.log(`  systemd --user: ${systemdOk ? "OK" : "inactive (run manually with: agyhub start)"}`);
 
     console.log("\nChoose setup mode:");
     console.log("  1) Gemini Web/Mobile over HTTPS (free Cloudflare Tunnel + Access MFA)");
@@ -196,11 +354,11 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
           installService(true);
           serviceStarted = tryEnableService();
           if (serviceStarted) {
-            const healthy = await checkLocalHealthz(config.port);
+            const healthy = await checkUrlHealthz(`http://127.0.0.1:${config.port}/healthz`);
             console.log(
               healthy
-                ? "Service installed, started, and healthy (manage with: agy-mcp-bridge-ctl status)."
-                : "Service installed and started (manage with: agy-mcp-bridge-ctl status | logs).",
+                ? "Service installed, started, and healthy (manage with: agyhub status)."
+                : "Service installed and started (manage with: agyhub status | logs).",
             );
           }
         }
@@ -211,7 +369,7 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
       console.log(`\nMCP endpoint: http://127.0.0.1:${config.port}/mcp`);
       console.log("Header:       Authorization: Bearer <token>");
       if (!serviceStarted) {
-        console.log("Start server: agy-cli-hub start");
+        console.log("Start server: agyhub start");
       }
       console.log("");
       return;
@@ -245,9 +403,7 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     }
 
     let audAns = (
-      await rl.question(
-        "Cloudflare Access 64-char hex AUD tag for /authorize (optional now): ",
-      )
+      await rl.question("Cloudflare Access 64-char hex AUD tag for /authorize (optional now): ")
     ).trim();
     if (audAns) {
       let audCheck = validateCfAud(audAns);
@@ -280,11 +436,11 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
         installService(true);
         serviceStarted = tryEnableService();
         if (serviceStarted) {
-          const healthy = await checkLocalHealthz(config.port);
+          const healthy = await checkUrlHealthz(`http://127.0.0.1:${config.port}/healthz`);
           console.log(
             healthy
-              ? "Service installed, started, and verified healthy at http://127.0.0.1:" + config.port + "/healthz (manage with: agy-mcp-bridge-ctl status)."
-              : "Service installed and started (check status with: agy-mcp-bridge-ctl status | logs).",
+              ? `Service installed, started, and verified healthy at http://127.0.0.1:${config.port}/healthz (manage with: agyhub status).`
+              : "Service installed and started (check status with: agyhub status | logs).",
           );
         }
       }
@@ -297,13 +453,11 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     console.log("\n--- Next Steps ---");
     let step = 1;
     if (!serviceStarted) {
-      console.log(`${step++}. Start the bridge: agy-cli-hub start (or run: agy-cli-hub install-service)`);
+      console.log(`${step++}. Start the bridge: agyhub start (or run: agyhub install-service)`);
     }
 
     if (cfEnv.existingTunnels.length > 0) {
-      console.log(
-        `${step++}. Reuse an existing tunnel (${cfEnv.existingTunnels.join(", ")}):`,
-      );
+      console.log(`${step++}. Reuse an existing tunnel (${cfEnv.existingTunnels.join(", ")}):`);
       console.log(`   cloudflared tunnel route dns ${suggestedTunnel} ${host}`);
     } else {
       console.log(`${step++}. Route DNS on your tunnel: cloudflared tunnel route dns ${suggestedTunnel} ${host}`);
@@ -359,7 +513,7 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
 }
 
 function runUpdate(force: boolean): void {
-  const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const pkgRoot = getPkgRoot();
   if (fs.existsSync(path.join(pkgRoot, ".git"))) {
     if (!force) {
       const status = spawnSync("git", ["-C", pkgRoot, "status", "--porcelain"], {
@@ -389,38 +543,84 @@ function runUpdate(force: boolean): void {
       fs.chmodSync(cliEntry, 0o755);
       const binDir = process.env.AGY_CLI_HUB_BIN_DIR || path.join(os.homedir(), ".local", "bin");
       if (fs.existsSync(binDir)) {
+        const legacyAlias = path.join(binDir, "agy-cli-hub");
+        try {
+          fs.unlinkSync(legacyAlias);
+        } catch {
+          // already removed
+        }
         const shortLink = path.join(binDir, "agyhub");
         try {
-          if (fs.existsSync(shortLink) || fs.lstatSync(shortLink).isSymbolicLink()) {
-            fs.unlinkSync(shortLink);
-          }
+          fs.unlinkSync(shortLink);
         } catch {
-          // link does not exist yet
+          // does not exist yet
         }
         fs.symlinkSync(cliEntry, shortLink);
       }
     }
   } else {
-    const res = spawnSync(
-      "npm",
-      ["install", "-g", "github:dakshagrawa/antigravity-cli-hub"],
-      { stdio: "inherit" },
-    );
+    const res = spawnSync("npm", ["install", "-g", "github:dakshagrawa/antigravity-cli-hub"], {
+      stdio: "inherit",
+    });
     if (res.status !== 0) {
       console.error("Update failed via npm install -g.");
       process.exit(res.status ?? 1);
     }
   }
 
-  const active = spawnSync("systemctl", ["--user", "is-active", "--quiet", "agy-mcp-bridge.service"]);
-  if (active.status === 0) {
-    console.log("Restarting agy-mcp-bridge.service...");
-    spawnSync("systemctl", ["--user", "restart", "agy-mcp-bridge.service"], { stdio: "inherit" });
+  if (isServiceActive()) {
+    console.log(`Restarting ${SERVICE_NAME}...`);
+    spawnSync("systemctl", ["--user", "restart", SERVICE_NAME], { stdio: "inherit" });
   }
-  console.log("agyhub updated successfully.");
+  console.log(fmt.green("agyhub updated successfully."));
+}
+
+async function runUninstall(config: BridgeConfig, skipConfirm: boolean): Promise<void> {
+  if (!skipConfirm) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const ans = (
+      await rl.question("Stop service and remove local agyhub binary? Config will be preserved. [y/N]: ")
+    )
+      .trim()
+      .toLowerCase();
+    rl.close();
+    if (ans !== "y" && ans !== "yes") {
+      console.log("Cancelled.");
+      return;
+    }
+  }
+
+  const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  const unitPath = path.join(xdgConfig, "systemd", "user", SERVICE_NAME);
+  const binDir = process.env.AGY_CLI_HUB_BIN_DIR || path.join(os.homedir(), ".local", "bin");
+
+  spawnSync("systemctl", ["--user", "disable", "--now", SERVICE_NAME], { stdio: "ignore" });
+  try {
+    fs.unlinkSync(unitPath);
+  } catch {
+    // ignore
+  }
+  spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
+
+  for (const name of ["agyhub", "agy-cli-hub", "agy-mcp-bridge-ctl"]) {
+    try {
+      fs.unlinkSync(path.join(binDir, name));
+    } catch {
+      // ignore
+    }
+  }
+
+  console.log(fmt.green("Uninstalled local agyhub service and binary."));
+  console.log(fmt.dim(`Config preserved at: ${config.configDir}`));
+  console.log(fmt.dim(`State preserved at:  ${config.stateDir}`));
 }
 
 async function main(): Promise<void> {
+  if (cmd === "-v" || cmd === "--version" || cmd === "version") {
+    printVersion();
+    return;
+  }
+
   if (cmd === "-h" || cmd === "--help" || cmd === "help") {
     printHelp();
     return;
@@ -429,14 +629,68 @@ async function main(): Promise<void> {
   const config = loadOrInitConfig();
   const auth = new AuthManager(config);
 
+  if (!cmd) {
+    await printStatusBanner(config, auth);
+    console.log("");
+    printHelp();
+    return;
+  }
+
   if (cmd === "setup") {
     await runSetupWizard(config, auth);
+    return;
+  }
+
+  if (cmd === "doctor") {
+    await runDoctor(config);
+    return;
+  }
+
+  if (cmd === "config") {
+    const { configDir, stateDir, ...publicConfig } = config;
+    console.log(
+      JSON.stringify({ configFile: path.join(configDir, "config.json"), stateDir, ...publicConfig }, null, 2),
+    );
     return;
   }
 
   if (cmd === "update") {
     runUpdate(argv.includes("--force"));
     return;
+  }
+
+  if (cmd === "uninstall") {
+    await runUninstall(config, argv.includes("--yes") || argv.includes("-y"));
+    return;
+  }
+
+  if (cmd === "status") {
+    await printStatusBanner(config, auth);
+    if (isSystemdUserActive()) {
+      console.log("");
+      spawnSync("systemctl", ["--user", "status", SERVICE_NAME, "--no-pager"], {
+        stdio: "inherit",
+      });
+    }
+    return;
+  }
+
+  if (cmd === "stop") {
+    const res = spawnSync("systemctl", ["--user", "stop", SERVICE_NAME], { stdio: "inherit" });
+    process.exit(res.status ?? 0);
+  }
+
+  if (cmd === "restart") {
+    const res = spawnSync("systemctl", ["--user", "restart", SERVICE_NAME], { stdio: "inherit" });
+    process.exit(res.status ?? 0);
+  }
+
+  if (cmd === "logs") {
+    const follow = argv.includes("-f") || argv.includes("--follow");
+    const jArgs = ["--user", "-u", SERVICE_NAME, "-n", "50", "--no-pager"];
+    if (follow) jArgs.push("-f");
+    const res = spawnSync("journalctl", jArgs, { stdio: "inherit" });
+    process.exit(res.status ?? 0);
   }
 
   if (cmd === "init") {
@@ -509,66 +763,42 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (cmd === "token" && argv[1] === "create") {
-    const label = argv[2] || "cli";
-    const token = auth.createBearerToken(label);
-    console.log(token);
-    return;
+  if (cmd === "token") {
+    const sub = argv[1];
+    if (sub === "create") {
+      const label = argv[2] || "cli";
+      console.log(auth.createBearerToken(label));
+      return;
+    }
+    if (sub === "list") {
+      const tokens = auth.listTokens();
+      if (tokens.length === 0) {
+        console.log("No static Bearer tokens configured.");
+        return;
+      }
+      for (const t of tokens) {
+        console.log(`${t.id}  ${t.label.padEnd(20)}  ${t.createdAt}`);
+      }
+      return;
+    }
+    if (sub === "revoke" && argv[2]) {
+      const removed = auth.revokeToken(argv[2]);
+      if (removed) {
+        console.log(fmt.green(`Revoked token: ${argv[2]}`));
+      } else {
+        console.error(`No token found matching: ${argv[2]}`);
+        process.exit(1);
+      }
+      return;
+    }
+    console.error("Usage: agyhub token <create [label] | list | revoke <id|label>>");
+    process.exit(1);
   }
 
   if (cmd === "revoke-all") {
     auth.revokeAll();
-    console.log("Revoked all static Bearer tokens and OAuth refresh/access tokens.");
+    console.log(fmt.green("Revoked all static Bearer tokens and OAuth refresh/access tokens."));
     return;
-  }
-
-  if (!cmd) {
-    const healthy = await checkLocalHealthz(config.port);
-    console.log(
-      healthy
-        ? `Status: running on http://${config.host}:${config.port} (public: ${config.publicBaseUrl}/mcp)\n`
-        : `Status: stopped (port ${config.port})\n`,
-    );
-    printHelp();
-    return;
-  }
-
-  if (cmd === "status") {
-    const healthy = await checkLocalHealthz(config.port);
-    console.log(
-      healthy
-        ? `Health: OK (http://${config.host}:${config.port}/healthz, public: ${config.publicBaseUrl}/mcp)`
-        : `Health: not responding on http://${config.host}:${config.port}/healthz`,
-    );
-    if (isSystemdUserActive()) {
-      spawnSync("systemctl", ["--user", "status", "agy-mcp-bridge.service", "--no-pager"], {
-        stdio: "inherit",
-      });
-    }
-    return;
-  }
-
-  if (cmd === "stop") {
-    const res = spawnSync("systemctl", ["--user", "stop", "agy-mcp-bridge.service"], {
-      stdio: "inherit",
-    });
-    process.exit(res.status ?? 0);
-  }
-
-  if (cmd === "restart") {
-    const res = spawnSync("systemctl", ["--user", "restart", "agy-mcp-bridge.service"], {
-      stdio: "inherit",
-    });
-    process.exit(res.status ?? 0);
-  }
-
-  if (cmd === "logs") {
-    const res = spawnSync(
-      "journalctl",
-      ["--user", "-u", "agy-mcp-bridge.service", "-n", "50", "--no-pager"],
-      { stdio: "inherit" },
-    );
-    process.exit(res.status ?? 0);
   }
 
   if (cmd === "start") {
@@ -602,6 +832,7 @@ async function main(): Promise<void> {
     return;
   }
 
+  console.error(fmt.red(`Unknown command: ${cmd}\n`));
   printHelp();
   process.exit(1);
 }

@@ -162,4 +162,21 @@ describe("MCP Streamable HTTP server", () => {
     assert(res.stdout.includes("Usage:"));
     assert(res.stdout.includes("agyhub"));
   });
+
+  it("supports version, -v, --version, config, and token list commands", () => {
+    const cliPath = path.resolve(process.cwd(), "dist", "cli.js");
+    for (const flag of ["version", "-v", "--version"]) {
+      const res = spawnSync(process.execPath, [cliPath, flag], { encoding: "utf8" });
+      assert.equal(res.status, 0);
+      assert(res.stdout.startsWith("agyhub v0.1.0"), `Unexpected output for ${flag}: ${res.stdout}`);
+    }
+
+    const cfgRes = spawnSync(process.execPath, [cliPath, "config"], { encoding: "utf8" });
+    assert.equal(cfgRes.status, 0);
+    const parsedCfg = JSON.parse(cfgRes.stdout) as { port?: number; host?: string };
+    assert.equal(parsedCfg.host, "127.0.0.1");
+
+    const tokRes = spawnSync(process.execPath, [cliPath, "token", "list"], { encoding: "utf8" });
+    assert.equal(tokRes.status, 0);
+  });
 });

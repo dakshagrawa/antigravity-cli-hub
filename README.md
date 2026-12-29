@@ -145,17 +145,20 @@ Send it in `Authorization: Bearer <token>` to `https://agy.yourdomain.com/mcp` o
 agyhub                             # Show live status and commands
 agyhub setup                       # Interactive first-time setup
 agyhub status                      # Check bridge health and systemd service
+agyhub doctor                      # Run environment, config, and endpoint checks
 agyhub start                       # Run server in foreground (127.0.0.1:<port>)
 agyhub stop                        # Stop the background service
 agyhub restart                     # Restart the background service
-agyhub logs                        # View recent service logs
-agyhub update                      # Pull the latest version, rebuild, and restart
+agyhub logs [-f]                   # View or stream recent service logs
+agyhub config                      # Show active config path and settings
 agyhub token create [label]        # Mint a revocable Bearer token
+agyhub token list                  # List active Bearer tokens
+agyhub token revoke <id|label>     # Revoke a single Bearer token
 agyhub revoke-all                  # Immediately revoke all tokens and sessions
-agyhub install-service             # Write the systemd --user unit
+agyhub update [--force]            # Pull latest release, rebuild, and restart
+agyhub uninstall [--yes]           # Stop service and remove local binary
+agyhub version                     # Print version (also -v, --version)
 ```
-
-`agy-cli-hub`, `antigravity-cli-hub`, and `agy-mcp-bridge` are also installed as aliases for the same binary.
 
 ## Security
 
