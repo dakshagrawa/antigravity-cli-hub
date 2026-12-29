@@ -331,18 +331,27 @@ export class AuthManager {
     const p = url.pathname;
     const method = req.method ?? "GET";
 
-    if (method === "GET" && p === "/.well-known/oauth-protected-resource") {
-      sendJson(res, 200, {
+    if (
+      (method === "GET" || method === "HEAD") &&
+      (p === "/.well-known/oauth-protected-resource" || p === "/.well-known/oauth-protected-resource/mcp")
+    ) {
+      const payload = JSON.stringify({
         resource: `${this.config.publicBaseUrl}/mcp`,
         authorization_servers: [this.config.publicBaseUrl],
         bearer_methods_supported: ["header"],
       });
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "Content-Length": Buffer.byteLength(payload),
+      });
+      res.end(method === "HEAD" ? undefined : payload);
       return true;
     }
 
-    if (method === "GET" && p === "/.well-known/oauth-authorization-server") {
+    if ((method === "GET" || method === "HEAD") && p === "/.well-known/oauth-authorization-server") {
       const base = this.config.publicBaseUrl;
-      sendJson(res, 200, {
+      const payload = JSON.stringify({
         issuer: base,
         authorization_endpoint: `${base}/authorize`,
         token_endpoint: `${base}/token`,
@@ -353,6 +362,12 @@ export class AuthManager {
         code_challenge_methods_supported: ["S256"],
         token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
       });
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "Content-Length": Buffer.byteLength(payload),
+      });
+      res.end(method === "HEAD" ? undefined : payload);
       return true;
     }
 

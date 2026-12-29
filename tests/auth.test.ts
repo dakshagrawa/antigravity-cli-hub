@@ -60,6 +60,8 @@ describe("AuthManager", () => {
     const { baseUrl } = await startAuthServer();
     const pr = await (await fetch(`${baseUrl}/.well-known/oauth-protected-resource`)).json();
     assert.equal(pr.resource, "https://mcp.example.com/mcp");
+    const prMcp = await (await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)).json();
+    assert.equal(prMcp.resource, "https://mcp.example.com/mcp");
     const as = await (await fetch(`${baseUrl}/.well-known/oauth-authorization-server`)).json();
     assert.equal(as.issuer, "https://mcp.example.com");
     assert.deepEqual(as.code_challenge_methods_supported, ["S256"]);

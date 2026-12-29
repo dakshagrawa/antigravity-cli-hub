@@ -41,13 +41,24 @@ export function createBridgeHttpServer(deps: {
   const { config, auth, agy } = deps;
 
   return http.createServer(async (req, res) => {
-    try {
-      const url = new URL(req.url ?? "/", config.publicBaseUrl);
-      const pathname = url.pathname;
-      const method = req.method ?? "GET";
+    const url = new URL(req.url ?? "/", config.publicBaseUrl);
+    const pathname = url.pathname;
+    const method = req.method ?? "GET";
+    res.on("finish", () => {
+      if (pathname !== "/healthz") {
+        console.log(`[http] ${method} ${pathname} -> ${res.statusCode}`);
+      }
+    });
 
-      if (method === "GET" && pathname === "/healthz") {
-        sendJson(res, 200, { ok: true, service: "agy-mcp-bridge" });
+    try {
+      if ((method === "GET" || method === "HEAD") && pathname === "/healthz") {
+        const payload = JSON.stringify({ ok: true, service: "agy-mcp-bridge" });
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Content-Length": Buffer.byteLength(payload),
+        });
+        res.end(method === "HEAD" ? undefined : payload);
         return;
       }
 
