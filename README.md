@@ -4,7 +4,7 @@
 
 Self-hosted MCP server that connects Gemini and other MCP clients to your local Google Antigravity (`agy`) sessions and Linux desktop.
 
-In Gemini it shows up as **Antigravity CLI Bridge**. You run it from the terminal with **`agy-cli-hub`**.
+In Gemini it shows up as **Antigravity-CLI Bridge**. You run it from the terminal with **`agy-cli-hub`**.
 
 <p>
   <a href="https://github.com/dakshagrawa/antigravity-cli-hub/actions/workflows/ci.yml">
@@ -100,7 +100,7 @@ flowchart LR
 **Gemini Web and Mobile (`gemini.google.com`)**
 
 1. Open **Settings**, then **Connected Apps**, then **Add a custom app**.
-2. Name it `Antigravity CLI Bridge`.
+2. Name it `Antigravity-CLI Bridge`.
 3. Paste `https://agy.yourdomain.com/mcp`.
 4. Sign in through Cloudflare Access and click **Allow**.
 5. Type `@` in a chat to call it.

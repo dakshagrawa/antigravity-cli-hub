@@ -20,7 +20,7 @@ const argv = process.argv.slice(2);
 const cmd = argv[0];
 
 function printHelp(): void {
-  console.log(`agy-cli-hub (Antigravity-CLI Hub / Antigravity CLI Bridge)
+  console.log(`agy-cli-hub (Antigravity-CLI Hub / Antigravity-CLI Bridge)
 
 Usage:
   agy-cli-hub setup                   Interactive guided setup wizard (recommended)
@@ -70,7 +70,7 @@ function installService(silent = false): { unitPath: string; ctlPath: string } {
   const ctlPath = path.join(localBin, "agy-mcp-bridge-ctl");
 
   const unit = `[Unit]
-Description=Antigravity CLI Bridge (agy-cli-hub)
+Description=Antigravity-CLI Bridge (agy-cli-hub)
 After=network-online.target
 
 [Service]
@@ -151,7 +151,7 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     const systemdOk = isSystemdUserActive();
     const cfEnv = cfOk ? detectCloudflaredEnvironment() : { mode: "none" as const, existingTunnels: [] };
 
-    console.log("\n=== agy-cli-hub Setup Wizard (Antigravity CLI Bridge) ===\n");
+    console.log("\n=== agy-cli-hub Setup Wizard (Antigravity-CLI Bridge) ===\n");
     console.log("Environment checks:");
     console.log(`  node          : OK (${process.version})`);
     console.log(`  agy CLI       : ${agyOk ? "OK" : "not found (desktop tools still work)"}`);
@@ -346,7 +346,7 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     }
 
     console.log(`${step++}. In Gemini (gemini.google.com) -> Settings -> Connected Apps -> Add a custom app:`);
-    console.log("   Name: Antigravity CLI Bridge");
+    console.log("   Name: Antigravity-CLI Bridge");
     console.log(`   URL : ${publicUrl}/mcp\n`);
   } finally {
     rl.close();

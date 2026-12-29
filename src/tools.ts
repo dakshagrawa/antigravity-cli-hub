@@ -49,7 +49,7 @@ export function createMcpServer(deps: {
 }): McpServer {
   const { config, agy, identity } = deps;
   const server = new McpServer({
-    name: "Antigravity CLI Bridge",
+    name: "Antigravity-CLI Bridge",
     version: "0.1.0",
   });
 
