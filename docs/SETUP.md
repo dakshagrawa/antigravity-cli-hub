@@ -146,7 +146,7 @@ Run the guided wizard:
 agy-cli-hub setup
 ```
 
-When prompted during setup, enter only your team subdomain (without .cloudflareaccess.com). If you confirm the systemd service prompt at the end of agy-cli-hub setup, it installs and starts agy-mcp-bridge.service for you automatically, so you do not need to run install-service separately.
+`agy-cli-hub setup` automatically strips `.cloudflareaccess.com` (and any `https://` prefix or trailing slash) from your team name, validates that your AUD tag is a 64-character hex string (warning if you pasted a shorter dashed App UID from logs), detects whether `cloudflared` runs with a local config file or a dashboard `--token`, prints tailored next steps, and checks local `/healthz` once started. If you confirm the systemd service prompt at the end of `agy-cli-hub setup`, it installs and starts `agy-mcp-bridge.service` for you automatically, so you do not need to run `install-service` separately.
 
 Or configure non-interactively (the separate install-service and systemctl commands below are only needed when using init instead of setup):
 

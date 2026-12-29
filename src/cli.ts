@@ -10,6 +10,11 @@ import { AuthManager } from "./auth.js";
 import { type BridgeConfig, loadOrInitConfig, saveConfig } from "./config.js";
 import { probeBwrap } from "./guard.js";
 import { createBridgeHttpServer } from "./server.js";
+import {
+  detectCloudflaredEnvironment,
+  normalizeCfTeam,
+  validateCfAud,
+} from "./setup-helpers.js";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -125,6 +130,18 @@ function tryEnableService(): boolean {
   return r2.status === 0;
 }
 
+async function checkLocalHealthz(port: number): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: controller.signal });
+    clearTimeout(timer);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<void> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
@@ -132,6 +149,7 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     const bwrapOk = probeBwrap();
     const cfOk = hasBinary("cloudflared");
     const systemdOk = isSystemdUserActive();
+    const cfEnv = cfOk ? detectCloudflaredEnvironment() : { mode: "none" as const, existingTunnels: [] };
 
     console.log("\n=== agy-cli-hub Setup Wizard (Antigravity CLI Bridge) ===\n");
     console.log("Environment checks:");
@@ -140,7 +158,17 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     console.log(
       `  bwrap         : ${bwrapOk ? "OK (automatic secret-dir hiding enabled)" : "unavailable (using fail-closed allowlist)"}`,
     );
-    console.log(`  cloudflared   : ${cfOk ? "OK" : "not installed (only needed for Gemini Web/Mobile)"}`);
+    console.log(
+      `  cloudflared   : ${
+        !cfOk
+          ? "not installed (only needed for Gemini Web/Mobile)"
+          : cfEnv.mode === "token"
+            ? "OK (dashboard-managed --token tunnel detected)"
+            : cfEnv.mode === "local"
+              ? `OK (local config tunnel detected${cfEnv.configPath ? `: ${cfEnv.configPath}` : ""})`
+              : "OK (no running tunnel detected)"
+      }`,
+    );
     console.log(`  systemd --user: ${systemdOk ? "OK" : "inactive (run manually with: agy-cli-hub start)"}`);
 
     console.log("\nChoose setup mode:");
@@ -154,14 +182,21 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
       const token = auth.createBearerToken("setup-cli");
       console.log(`\nSaved config to ${path.join(config.configDir, "config.json")}`);
 
+      let serviceStarted = false;
       if (systemdOk) {
         const startAns = (await rl.question("Install and start systemd user service now? [Y/n]: "))
           .trim()
           .toLowerCase();
         if (startAns !== "n" && startAns !== "no") {
           installService(true);
-          if (tryEnableService()) {
-            console.log("Service installed and started (manage with: agy-mcp-bridge-ctl status).");
+          serviceStarted = tryEnableService();
+          if (serviceStarted) {
+            const healthy = await checkLocalHealthz(config.port);
+            console.log(
+              healthy
+                ? "Service installed, started, and healthy (manage with: agy-mcp-bridge-ctl status)."
+                : "Service installed and started (manage with: agy-mcp-bridge-ctl status | logs).",
+            );
           }
         }
       }
@@ -169,19 +204,19 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
       console.log("\nLocal Bearer token (shown once — save it safely):");
       console.log(`  ${token}`);
       console.log(`\nMCP endpoint: http://127.0.0.1:${config.port}/mcp`);
-      console.log('Header:       Authorization: Bearer <token>\n');
+      console.log("Header:       Authorization: Bearer <token>");
+      if (!serviceStarted) {
+        console.log("Start server: agy-cli-hub start");
+      }
+      console.log("");
       return;
     }
 
-    const urlAns = (
-      await rl.question(`\nPublic HTTPS URL (default ${config.publicBaseUrl.startsWith("https://") ? config.publicBaseUrl : "https://agy.yourdomain.com"}): `)
-    ).trim();
-    const publicUrl = (
-      urlAns ||
-      (config.publicBaseUrl.startsWith("https://")
-        ? config.publicBaseUrl
-        : "https://agy.yourdomain.com")
-    ).replace(/\/+$/, "");
+    const defaultUrl = config.publicBaseUrl.startsWith("https://")
+      ? config.publicBaseUrl
+      : "https://agy.yourdomain.com";
+    const urlAns = (await rl.question(`\nPublic HTTPS URL (default ${defaultUrl}): `)).trim();
+    const publicUrl = (urlAns || defaultUrl).replace(/\/+$/, "");
 
     let host = "agy.yourdomain.com";
     try {
@@ -192,36 +227,94 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     }
 
     const teamAns = (
-      await rl.question(`Cloudflare Access team name (optional now, current: "${config.cfAccessTeam}"): `)
+      await rl.question(
+        `Cloudflare Access team subdomain, e.g. "myteam" (optional now, current: "${config.cfAccessTeam}"): `,
+      )
     ).trim();
-    const audAns = (
-      await rl.question(`Cloudflare Access AUD tag for /authorize (optional now): `)
+    if (teamAns) {
+      const normalized = normalizeCfTeam(teamAns);
+      config.cfAccessTeam = normalized.team;
+      if (normalized.changed) {
+        console.log(`  Normalized team name to subdomain: "${normalized.team}"`);
+      }
+    }
+
+    let audAns = (
+      await rl.question(
+        "Cloudflare Access 64-char hex AUD tag for /authorize (optional now): ",
+      )
     ).trim();
+    if (audAns) {
+      let audCheck = validateCfAud(audAns);
+      if (!audCheck.valid) {
+        console.warn(`  Warning: ${audCheck.warning}`);
+        const retryAns = (
+          await rl.question("  Re-enter 64-char hex AUD tag (or press Enter to keep as-is): ")
+        ).trim();
+        if (retryAns) {
+          audAns = retryAns;
+          audCheck = validateCfAud(audAns);
+          if (!audCheck.valid) {
+            console.warn(`  Warning: ${audCheck.warning}`);
+          }
+        }
+      }
+      config.cfAccessAud = audAns;
+    }
 
     config.publicBaseUrl = publicUrl;
-    if (teamAns) config.cfAccessTeam = teamAns;
-    if (audAns) config.cfAccessAud = audAns;
     saveConfig(config);
     console.log(`\nSaved config to ${path.join(config.configDir, "config.json")}`);
 
+    let serviceStarted = false;
     if (systemdOk) {
       const startAns = (await rl.question("Install and start systemd user service now? [Y/n]: "))
         .trim()
         .toLowerCase();
       if (startAns !== "n" && startAns !== "no") {
         installService(true);
-        if (tryEnableService()) {
-          console.log("Service installed and started (manage with: agy-mcp-bridge-ctl status).");
+        serviceStarted = tryEnableService();
+        if (serviceStarted) {
+          const healthy = await checkLocalHealthz(config.port);
+          console.log(
+            healthy
+              ? "Service installed, started, and verified healthy at http://127.0.0.1:" + config.port + "/healthz (manage with: agy-mcp-bridge-ctl status)."
+              : "Service installed and started (check status with: agy-mcp-bridge-ctl status | logs).",
+          );
         }
       }
     }
 
     const teamDisplay = config.cfAccessTeam || "<YOUR_TEAM>";
     const audDisplay = config.cfAccessAud || "<YOUR_ACCESS_AUD_TAG>";
+    const suggestedTunnel = cfEnv.existingTunnels[0] ?? "<TUNNEL_NAME>";
 
-    console.log("\n--- Next Steps (Cloudflare Tunnel + Access) ---");
-    console.log("1. Add these ingress rules to your cloudflared config BEFORE http_status:404:");
-    console.log(`
+    console.log("\n--- Next Steps ---");
+    let step = 1;
+    if (!serviceStarted) {
+      console.log(`${step++}. Start the bridge: agy-cli-hub start (or run: agy-cli-hub install-service)`);
+    }
+
+    if (cfEnv.existingTunnels.length > 0) {
+      console.log(
+        `${step++}. Reuse an existing tunnel (${cfEnv.existingTunnels.join(", ")}):`,
+      );
+      console.log(`   cloudflared tunnel route dns ${suggestedTunnel} ${host}`);
+    } else {
+      console.log(`${step++}. Route DNS on your tunnel: cloudflared tunnel route dns ${suggestedTunnel} ${host}`);
+    }
+
+    if (cfEnv.mode === "token") {
+      console.log(`${step++}. Detected dashboard-managed (--token) cloudflared tunnel — no local config.yml needed:`);
+      console.log("   In Cloudflare Dashboard -> Networking -> Tunnels -> [your tunnel] -> Routes:");
+      console.log(`   a) Subdomain/Path: "${host}/authorize" -> HTTP http://127.0.0.1:${config.port}`);
+      console.log(`      Set HTTP Host Header to "${host}", enable Protect with Access, AUD: ${audDisplay}`);
+      console.log(`   b) Subdomain: "${host}" (blank path) -> HTTP http://127.0.0.1:${config.port}`);
+      console.log(`      Set HTTP Host Header to "${host}", leave Protect with Access OFF`);
+    } else if (cfEnv.mode === "local") {
+      const cfgPath = cfEnv.configPath ?? "<CONFIG_PATH>";
+      console.log(`${step++}. Add these ingress rules to ${cfgPath} (top-to-bottom order, BEFORE http_status:404):`);
+      console.log(`
   - hostname: ${host}
     path: ^/authorize
     service: http://127.0.0.1:${config.port}
@@ -237,10 +330,23 @@ async function runSetupWizard(config: BridgeConfig, auth: AuthManager): Promise<
     originRequest:
       httpHostHeader: ${host}
 `);
-    console.log(`2. Route DNS: cloudflared tunnel route dns <TUNNEL_NAME> ${host}`);
-    console.log(`3. In Cloudflare Zero Trust -> Access -> Applications, protect "${host}" path "authorize" for your email only.`);
-    console.log(`4. In Gemini (gemini.google.com) -> Settings -> Connected Apps -> Add a custom app:`);
-    console.log(`   Name: Antigravity CLI Bridge`);
+      console.log(`   Validate: cloudflared tunnel --config ${cfgPath} ingress validate`);
+      console.log(`   Test:     cloudflared tunnel --config ${cfgPath} ingress rule ${publicUrl}/authorize`);
+      console.log("   Restart your cloudflared service (sudo systemctl restart cloudflared or systemctl --user restart cloudflared).");
+    } else {
+      console.log(`${step++}. Configure your Cloudflare Tunnel (see docs/SETUP.md for both options):`);
+      console.log(`   - Option A (local config.yml): route ${host} (path ^/authorize with Access AUD ${audDisplay}, then general ${host}) to http://127.0.0.1:${config.port}`);
+      console.log(`   - Option B (dashboard --token): Networking -> Tunnels -> Routes -> add both routes pointing to http://127.0.0.1:${config.port}`);
+    }
+
+    if (!config.cfAccessAud) {
+      console.log(
+        `${step++}. In Zero Trust -> Access controls -> Applications -> Add Self-hosted app for "${host}" path "authorize", then copy the 64-char hex AUD tag from Additional settings -> AUD tag.`,
+      );
+    }
+
+    console.log(`${step++}. In Gemini (gemini.google.com) -> Settings -> Connected Apps -> Add a custom app:`);
+    console.log("   Name: Antigravity CLI Bridge");
     console.log(`   URL : ${publicUrl}/mcp\n`);
   } finally {
     rl.close();
@@ -328,11 +434,19 @@ async function main(): Promise<void> {
       changed = true;
     }
     if (cfTeam !== undefined) {
-      config.cfAccessTeam = cfTeam;
+      const normalized = normalizeCfTeam(cfTeam);
+      config.cfAccessTeam = normalized.team;
+      if (normalized.changed) {
+        console.error(`Normalized --cf-team to subdomain: "${normalized.team}"`);
+      }
       changed = true;
     }
     if (cfAud !== undefined) {
-      config.cfAccessAud = cfAud;
+      const audCheck = validateCfAud(cfAud);
+      if (!audCheck.valid) {
+        console.error(`Warning: ${audCheck.warning}`);
+      }
+      config.cfAccessAud = cfAud.trim();
       changed = true;
     }
     if (portStr) {
