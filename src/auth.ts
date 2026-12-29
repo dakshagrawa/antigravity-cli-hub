@@ -467,14 +467,16 @@ export class AuthManager {
 <button class="ok" type="submit" name="decision" value="allow">Allow</button>
 <button class="no" type="submit" name="decision" value="deny">Deny</button>
 </form></body></html>`;
-      const redirectOrigin = new URL(redirectUri).origin;
+      console.log(
+        `[oauth] GET /authorize client=${client.client_id} redirectOrigin=${new URL(redirectUri).origin} consents=${this.consents.size}`,
+      );
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Frame-Options": "DENY",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${redirectOrigin}; frame-ancestors 'none'`,
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
       });
       res.end(html);
       return true;
@@ -492,8 +494,13 @@ export class AuthManager {
       const decision = typeof body.decision === "string" ? body.decision : "deny";
 
       const consent = this.consents.get(nonce);
+      const found = Boolean(consent);
+      const expired = Boolean(consent && consent.expiresAt < Date.now());
+      console.log(
+        `[oauth] POST /authorize ct=${req.headers["content-type"] ?? "none"} rawLen=${raw.length} hasNonce=${Boolean(nonce)} found=${found} expired=${expired} decision=${decision} pending=${this.consents.size}`,
+      );
       this.consents.delete(nonce);
-      if (!consent || consent.expiresAt < Date.now()) {
+      if (!consent || expired) {
         sendJson(res, 400, { error: "invalid_request", error_description: "Expired or invalid consent nonce" });
         return true;
       }
@@ -557,6 +564,7 @@ export class AuthManager {
         }
 
         const tokens = await this.issueTokens(pending.clientId, pending.subject);
+        console.log(`[oauth] POST /token grant=authorization_code status=200 client=${pending.clientId}`);
         sendJson(res, 200, tokens);
         return true;
       }
