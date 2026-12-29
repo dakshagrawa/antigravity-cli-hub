@@ -11,6 +11,11 @@ import { type BridgeConfig, loadOrInitConfig, saveConfig } from "./config.js";
 import { probeBwrap } from "./guard.js";
 import { createBridgeHttpServer } from "./server.js";
 import {
+  applySettingValue,
+  getSettingValue,
+  runSettingsMenu,
+} from "./settings.js";
+import {
   detectCloudflaredEnvironment,
   normalizeCfTeam,
   validateCfAud,
@@ -75,6 +80,7 @@ ${fmt.bold("Usage:")}
 ${fmt.bold("Core:")}
   ${fmt.cyan("agyhub")}                          Show live bridge status and commands
   ${fmt.cyan("agyhub setup")}                    Interactive guided setup wizard
+  ${fmt.cyan("agyhub settings")}                 Interactive settings menu (jobs, timeouts, roots)
   ${fmt.cyan("agyhub status")}                   Check bridge health and systemd service
   ${fmt.cyan("agyhub doctor")}                   Run environment, config, and endpoint checks
 
@@ -86,7 +92,7 @@ ${fmt.bold("Service:")}
   ${fmt.cyan("agyhub install-service")}          Write systemd user unit
 
 ${fmt.bold("Auth & Config:")}
-  ${fmt.cyan("agyhub config")}                   Show active config path and settings
+  ${fmt.cyan("agyhub config")} [get|set|edit]    Show, read, or update config values
   ${fmt.cyan("agyhub token create")} [label]     Mint a revocable Bearer token (shown once)
   ${fmt.cyan("agyhub token list")}               List active Bearer token labels and IDs
   ${fmt.cyan("agyhub token revoke")} <id|label>  Revoke a single Bearer token
@@ -646,12 +652,82 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (cmd === "config") {
-    const { configDir, stateDir, ...publicConfig } = config;
-    console.log(
-      JSON.stringify({ configFile: path.join(configDir, "config.json"), stateDir, ...publicConfig }, null, 2),
-    );
+  if (cmd === "settings") {
+    await runSettingsMenu(config, {
+      useColor: USE_COLOR,
+      isServiceActive,
+      restartService: () =>
+        spawnSync("systemctl", ["--user", "restart", SERVICE_NAME], { stdio: "inherit" }).status === 0,
+      checkHealthz: (port) => checkUrlHealthz(`http://127.0.0.1:${port}/healthz`),
+    });
     return;
+  }
+
+  if (cmd === "config") {
+    const sub = argv[1];
+    if (!sub) {
+      const { configDir, stateDir, ...publicConfig } = config;
+      console.log(
+        JSON.stringify({ configFile: path.join(configDir, "config.json"), stateDir, ...publicConfig }, null, 2),
+      );
+      return;
+    }
+    if (sub === "edit" || sub === "menu") {
+      await runSettingsMenu(config, {
+        useColor: USE_COLOR,
+        isServiceActive,
+        restartService: () =>
+          spawnSync("systemctl", ["--user", "restart", SERVICE_NAME], { stdio: "inherit" }).status === 0,
+        checkHealthz: (port) => checkUrlHealthz(`http://127.0.0.1:${port}/healthz`),
+      });
+      return;
+    }
+    if (sub === "get") {
+      const key = argv[2];
+      if (!key) {
+        console.error("Usage: agyhub config get <key>");
+        process.exit(1);
+      }
+      const res = getSettingValue(config, key);
+      if (!res.ok) {
+        console.error(res.error);
+        process.exit(1);
+      }
+      console.log(Array.isArray(res.value) ? JSON.stringify(res.value) : String(res.value));
+      return;
+    }
+    if (sub === "set") {
+      const restartFlag = argv.slice(2).includes("--restart");
+      const rest = argv.slice(2).filter((arg) => arg !== "--restart");
+      const key = rest[0];
+      if (!key || rest.length < 2) {
+        console.error("Usage: agyhub config set <key> <value> [--restart]");
+        process.exit(1);
+      }
+      const rawValue = rest.slice(1).join(" ");
+      const res = applySettingValue(config, key, rawValue, { durationBareUnit: "ms" });
+      if (!res.ok) {
+        console.error(res.error);
+        process.exit(1);
+      }
+      saveConfig(config);
+      const rendered = Array.isArray(res.value) ? JSON.stringify(res.value) : String(res.value);
+      console.log(`${key} = ${rendered}`);
+      if (res.warning) console.error(`Warning: ${res.warning}`);
+      if (res.note) console.error(`Note: ${res.note}`);
+      if (isServiceActive()) {
+        if (restartFlag) {
+          console.log(`Restarting ${SERVICE_NAME}...`);
+          const r = spawnSync("systemctl", ["--user", "restart", SERVICE_NAME], { stdio: "inherit" });
+          process.exit(r.status ?? 0);
+        } else {
+          console.log('Run "agyhub restart" to apply changes to the running service.');
+        }
+      }
+      return;
+    }
+    console.error("Usage: agyhub config [get <key> | set <key> <value> [--restart] | edit]");
+    process.exit(1);
   }
 
   if (cmd === "update") {

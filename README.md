@@ -144,13 +144,14 @@ Send it in `Authorization: Bearer <token>` to `https://agy.yourdomain.com/mcp` o
 ```bash
 agyhub                             # Show live status and commands
 agyhub setup                       # Interactive first-time setup
+agyhub settings                    # Interactive menu to edit config values
 agyhub status                      # Check bridge health and systemd service
 agyhub doctor                      # Run environment, config, and endpoint checks
 agyhub start                       # Run server in foreground (127.0.0.1:<port>)
 agyhub stop                        # Stop the background service
 agyhub restart                     # Restart the background service
 agyhub logs [-f]                   # View or stream recent service logs
-agyhub config                      # Show active config path and settings
+agyhub config [get|set]            # Show, read, or update config values
 agyhub token create [label]        # Mint a revocable Bearer token
 agyhub token list                  # List active Bearer tokens
 agyhub token revoke <id|label>     # Revoke a single Bearer token
