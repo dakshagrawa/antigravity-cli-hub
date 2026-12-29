@@ -127,11 +127,17 @@ describe("AuthManager", () => {
     const noCf = await fetch(`${baseUrl}/authorize?${authQs}`);
     assert.equal(noCf.status, 401);
 
-    // Valid CF Access JWT returns consent page
+    // Valid CF Access JWT returns consent page with CSP permitting the validated redirect origin
     const consentRes = await fetch(`${baseUrl}/authorize?${authQs}`, {
       headers: { "cf-access-jwt-assertion": "valid-cf-jwt" },
     });
     assert.equal(consentRes.status, 200);
+    const csp = consentRes.headers.get("content-security-policy") ?? "";
+    assert(csp.includes("frame-ancestors 'none'"), `Missing frame-ancestors in CSP: ${csp}`);
+    assert(
+      csp.includes("form-action 'self' https://vertexaisearch.cloud.google.com"),
+      `CSP form-action must allow redirect origin so browsers follow 302 after POST /authorize: ${csp}`,
+    );
     const html = await consentRes.text();
     const match = html.match(/name="nonce" value="([^"]+)"/);
     assert(match);

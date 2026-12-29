@@ -467,13 +467,14 @@ export class AuthManager {
 <button class="ok" type="submit" name="decision" value="allow">Allow</button>
 <button class="no" type="submit" name="decision" value="deny">Deny</button>
 </form></body></html>`;
+      const redirectOrigin = new URL(redirectUri).origin;
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Frame-Options": "DENY",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${redirectOrigin}; frame-ancestors 'none'`,
       });
       res.end(html);
       return true;
