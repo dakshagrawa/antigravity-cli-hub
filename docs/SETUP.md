@@ -30,7 +30,16 @@ agy-cli-hub setup
 
 *(Run `agy-cli-hub update` anytime to pull the latest version, rebuild, and restart the service.)*
 
-## 2. Create a Cloudflare Tunnel (if you don't already have one)
+## 2. Configure a Cloudflare Tunnel
+
+If you already have a Cloudflare Tunnel running on this machine, list your tunnels and route DNS to the existing one:
+
+```bash
+cloudflared tunnel list
+cloudflared tunnel route dns <TUNNEL_NAME> agy.yourdomain.com
+```
+
+If you do not have a tunnel yet, create one first:
 
 ```bash
 cloudflared tunnel login
@@ -38,7 +47,24 @@ cloudflared tunnel create my-agy-bridge
 cloudflared tunnel route dns my-agy-bridge agy.yourdomain.com
 ```
 
-Add these two ingress rules to your `cloudflared` config **before** the catch-all `http_status:404` rule (replace `<AUD_TAG>` and `<YOUR_TEAM>` after Step 3):
+### Check how your tunnel is managed
+
+Before adding ingress rules, check whether `cloudflared` uses a local `config.yml` file or a dashboard-managed token (`--token`):
+
+```bash
+ps aux | grep -i cloudflared
+systemctl --user list-units --all '*cloudflared*' '*tunnel*'
+ls -la ~/.cloudflared/
+```
+
+- If you see `--config <path>` in `ps aux` or a `config.yml` inside `~/.cloudflared/` or `/etc/cloudflared/`, follow **Option A**.
+- If you see `tunnel run --token ...`, your tunnel is managed in the Cloudflare dashboard. Follow **Option B**.
+
+### Option A: Locally managed tunnel (`config.yml`)
+
+1. Open your `cloudflared` config file. User installs usually store it at `~/.cloudflared/config.yml`; system services usually use `/etc/cloudflared/config.yml` (use `sudo nano` for `/etc/cloudflared/config.yml`). If `ps aux` showed a custom `--config` path, edit that file instead.
+
+2. Keep your existing `tunnel:` and `credentials-file:` lines at the top. Add these two ingress rules under `ingress:` **above** the catch-all `- service: http_status:404` rule (fill in `<YOUR_TEAM>` and `<AUD_TAG>` after Step 3, where `<YOUR_TEAM>` is only the subdomain before `.cloudflareaccess.com`):
 
 ```yaml
 ingress:
@@ -59,16 +85,58 @@ ingress:
   - service: http_status:404
 ```
 
-Why path-scope `/authorize`?
-- **Your browser** visits `/authorize` once to sign in with Cloudflare Access MFA and click **Allow**.
-- **Google's servers** call `/.well-known/*`, `/register`, `/token`, and `/mcp` directly using OAuth 2.1 tokens without hitting an interactive HTML login wall.
+Rule order matters because `cloudflared` checks rules from top to bottom. Keep `path: ^/authorize` above the general `agy.yourdomain.com` rule, and keep both above `http_status:404`.
 
-## 3. Create the Cloudflare Access Application
+3. Validate the YAML and confirm the `/authorize` route matches. Pass `--config <CONFIG_PATH>` explicitly; running `ingress validate` without `--config` when the file is not in the default path causes `cloudflared` to hang waiting for JSON on stdin (press `Ctrl+C` to exit):
 
-1. Open **Cloudflare Zero Trust Dashboard** → **Access** → **Applications** → **Add an application** → **Self-hosted**.
-2. Set **Application domain** to `agy.yourdomain.com` and **Path** to `authorize`.
-3. Add an **Allow** policy limited to your own email address (e.g. `you@example.com`).
-4. Copy the generated **Application Audience (AUD) Tag** and your **Team name** (the subdomain before `.cloudflareaccess.com`).
+```bash
+cloudflared tunnel --config <CONFIG_PATH> ingress validate
+cloudflared tunnel --config <CONFIG_PATH> ingress rule https://agy.yourdomain.com/authorize
+```
+
+Use `sudo` if your config file is in `/etc/cloudflared/config.yml`.
+
+4. Restart `cloudflared` after pasting `<YOUR_TEAM>` and `<AUD_TAG>` from Step 3:
+
+```bash
+# System service
+sudo systemctl restart cloudflared
+
+# User service (replace with your custom unit name if systemctl --user list-units showed one)
+systemctl --user restart cloudflared
+```
+
+### Option B: Dashboard-managed tunnel (`--token`)
+
+You do not need a local `config.yml` or a manual tunnel restart.
+
+1. In the Cloudflare dashboard, open **Networking -> Tunnels**, select your tunnel, and open the **Routes** (or **Public Hostname**) tab.
+2. Add the protected `/authorize` route:
+   - Subdomain: `agy`, Domain: `yourdomain.com`, Path: `authorize`
+   - Service: `HTTP` pointing to `127.0.0.1:9122`
+   - Under **Additional application settings -> HTTP**, set **HTTP Host Header** to `agy.yourdomain.com`.
+   - Under **Additional application settings -> Access**, enable **Protect with Access** and enter your AUD tag from Step 3.
+3. Add the general MCP route:
+   - Subdomain: `agy`, Domain: `yourdomain.com`, Path: leave blank
+   - Service: `HTTP` pointing to `127.0.0.1:9122`
+   - Under **Additional application settings -> HTTP**, set **HTTP Host Header** to `agy.yourdomain.com`, and leave **Protect with Access** turned off.
+
+### Why path-scope `/authorize`?
+- Your browser visits `/authorize` once to sign in with Cloudflare Access MFA and click **Allow**.
+- Google's servers call `/.well-known/*`, `/register`, `/token`, and `/mcp` directly using OAuth 2.1 tokens instead of hitting an interactive login page.
+
+## 3. Create the Cloudflare Access Application and Find the AUD Tag
+
+1. Open the Cloudflare Zero Trust dashboard (`one.dash.cloudflare.com`) and select your account.
+2. In the left sidebar, go to **Zero Trust -> Access controls -> Applications -> Add an application -> Self-hosted**.
+3. Set **Application domain** to `agy.yourdomain.com` and **Path** to `authorize`.
+4. Add an **Allow** policy limited to your own email address (for example, `you@example.com`), then save the application.
+5. Copy your **Application Audience (AUD) Tag**:
+   - From **Access controls -> Applications**, open the new application (click the app name, or click the three dots on the right and choose **Configure**).
+   - At the top of the page, switch from **Application details** to the **Additional settings** tab.
+   - Select **AUD tag** and copy the **Application Audience (AUD) Tag**.
+   - Make sure you copy the 64-character hex string with no dashes. The shorter dashed **App UID** shown in Access authentication logs will not work.
+6. Note your **Team name**: use only the subdomain before `.cloudflareaccess.com` (for example, `myteam`, **not** `myteam.cloudflareaccess.com`). Entering the full domain breaks JWT validation in both `cloudflared` and `agy-cli-hub`.
 
 ## 4. Initialize & Start the Bridge
 
@@ -78,7 +146,9 @@ Run the guided wizard:
 agy-cli-hub setup
 ```
 
-Or configure non-interactively:
+When prompted during setup, enter only your team subdomain (without .cloudflareaccess.com). If you confirm the systemd service prompt at the end of agy-cli-hub setup, it installs and starts agy-mcp-bridge.service for you automatically, so you do not need to run install-service separately.
+
+Or configure non-interactively (the separate install-service and systemctl commands below are only needed when using init instead of setup):
 
 ```bash
 agy-cli-hub init \
@@ -91,7 +161,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now agy-mcp-bridge.service
 ```
 
-Restart `cloudflared` so it loads the new ingress rules.
+If you use a locally managed tunnel (Option A in Step 2), update config.yml with your team subdomain and AUD tag, then restart cloudflared. Dashboard-managed tunnels (Option B) apply changes automatically.
 
 ## 5. Verify Endpoints
 
@@ -127,7 +197,7 @@ agy-cli-hub revoke-all
 
 ## 7. Connect Gemini Web / Mobile
 
-1. Open **gemini.google.com** → **Settings** → **Connected Apps** → **Add a custom app**.
+1. Open **gemini.google.com** -> **Settings** -> **Connected Apps** -> **Add a custom app**.
 2. Name it: **`Antigravity CLI Bridge`**
 3. Enter: **`https://agy.yourdomain.com/mcp`**
 4. Sign in with Cloudflare Access and click **Allow**.
