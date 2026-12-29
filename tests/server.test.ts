@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -152,5 +153,13 @@ describe("MCP Streamable HTTP server", () => {
     assert(audit.includes("desktop_file_write"));
     assert(audit.includes("desktop_file_read"));
     assert(!audit.includes(token));
+  });
+
+  it("prints status and usage instead of starting when run with no arguments", () => {
+    const cliPath = path.resolve(process.cwd(), "dist", "cli.js");
+    const res = spawnSync(process.execPath, [cliPath], { encoding: "utf8" });
+    assert.equal(res.status, 0);
+    assert(res.stdout.includes("Usage:"));
+    assert(res.stdout.includes("agyhub"));
   });
 });

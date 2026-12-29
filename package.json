@@ -32,6 +32,7 @@
     "LICENSE"
   ],
   "bin": {
+    "agyhub": "./dist/cli.js",
     "agy-cli-hub": "./dist/cli.js",
     "antigravity-cli-hub": "./dist/cli.js",
     "agy-mcp-bridge": "./dist/cli.js"

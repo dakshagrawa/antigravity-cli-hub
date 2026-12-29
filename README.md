@@ -4,7 +4,7 @@
 
 Self-hosted MCP server that connects Gemini and other MCP clients to your local Google Antigravity (`agy`) sessions and Linux desktop.
 
-In Gemini it shows up as **Antigravity-CLI Bridge**. You run it from the terminal with **`agy-cli-hub`**.
+In Gemini it shows up as **Antigravity-CLI Bridge**. You run it from the terminal with **`agyhub`**.
 
 <p>
   <a href="https://github.com/dakshagrawa/antigravity-cli-hub/actions/workflows/ci.yml">
@@ -37,13 +37,13 @@ It runs as one small Node.js process on `127.0.0.1` (around 40 MB of RAM) with t
 curl -fsSL https://raw.githubusercontent.com/dakshagrawa/antigravity-cli-hub/main/install.sh | bash
 ```
 
-This clones the repo into `~/.local/share/antigravity-cli-hub`, builds it, puts `agy-cli-hub` in `~/.local/bin`, and opens the setup wizard right away. It still needs `git`, Node.js 20+, and `npm` under the hood. Pass `AGY_SKIP_SETUP=1` if you want to install without launching the wizard.
+This clones the repo into `~/.local/share/antigravity-cli-hub`, builds it, puts `agyhub` in `~/.local/bin`, and opens the setup wizard right away. It still needs `git`, Node.js 20+, and `npm` under the hood. Pass `AGY_SKIP_SETUP=1` if you want to install without launching the wizard.
 
 ### Install with `npm`
 
 ```bash
 npm install -g github:dakshagrawa/antigravity-cli-hub
-agy-cli-hub setup
+agyhub setup
 ```
 
 <details>
@@ -55,12 +55,12 @@ cd antigravity-cli-hub
 npm install
 npm run build
 npm link
-agy-cli-hub setup
+agyhub setup
 ```
 
 </details>
 
-### What `agy-cli-hub setup` does
+### What `agyhub setup` does
 
 The wizard checks your machine (`node`, `agy`, `bwrap`, `cloudflared`, and `systemd --user`), saves your config to `~/.config/agy-mcp-bridge/config.json`, and offers to install and start the background service for you.
 
@@ -83,7 +83,7 @@ flowchart LR
   end
 
   subgraph Local["Your Linux machine (127.0.0.1:9122)"]
-    SRV["agy-cli-hub\n(/mcp)"]
+    SRV["agyhub\n(/mcp)"]
     AGY["agy CLI\n(max 2 jobs)"]
     DESK["Desktop tools"]
   end
@@ -110,7 +110,7 @@ flowchart LR
 Create a revocable Bearer token (it prints once; only the SHA-256 hash is saved):
 
 ```bash
-agy-cli-hub token create my-cli
+agyhub token create my-cli
 ```
 
 Send it in `Authorization: Bearer <token>` to `https://agy.yourdomain.com/mcp` or `http://127.0.0.1:9122/mcp`.
@@ -142,16 +142,20 @@ Send it in `Authorization: Bearer <token>` to `https://agy.yourdomain.com/mcp` o
 ## CLI commands
 
 ```bash
-agy-cli-hub setup                  # Interactive first-time setup
-agy-cli-hub update                 # Pull the latest version, rebuild, and restart
-agy-cli-hub start                  # Run the server on 127.0.0.1:<port>
-agy-cli-hub token create [label]   # Mint a revocable Bearer token
-agy-cli-hub revoke-all             # Immediately revoke all tokens and sessions
-agy-cli-hub install-service        # Write the systemd --user unit and control script
-agy-mcp-bridge-ctl status          # start | stop | restart | status | logs
+agyhub                             # Show live status and commands
+agyhub setup                       # Interactive first-time setup
+agyhub status                      # Check bridge health and systemd service
+agyhub start                       # Run server in foreground (127.0.0.1:<port>)
+agyhub stop                        # Stop the background service
+agyhub restart                     # Restart the background service
+agyhub logs                        # View recent service logs
+agyhub update                      # Pull the latest version, rebuild, and restart
+agyhub token create [label]        # Mint a revocable Bearer token
+agyhub revoke-all                  # Immediately revoke all tokens and sessions
+agyhub install-service             # Write the systemd --user unit
 ```
 
-`antigravity-cli-hub` and `agy-mcp-bridge` are also installed as aliases for the same binary.
+`agy-cli-hub`, `antigravity-cli-hub`, and `agy-mcp-bridge` are also installed as aliases for the same binary.
 
 ## Security
 
@@ -161,7 +165,7 @@ Full details and vulnerability reporting live in [SECURITY.md](SECURITY.md). The
 - Browser login on `/authorize` verifies your Cloudflare Access JWT and sets `X-Frame-Options: DENY` and a strict CSP. Dynamic client registration only accepts redirect URIs in your allowlist, and PKCE (`S256`) is mandatory.
 - File tools resolve symlinks with `realpath` before checking `allowedRoots`, and block `.env`, `.env.*`, `*.pem`, `*.key`, `.ssh`, `.gnupg`, `.aws`, `.cloudflared`, `.config/sops`, `.config/agy-mcp-bridge`, `/etc`, `/root`, `/proc`, and `/sys`.
 - Remote callers cannot pass `--dangerously-skip-permissions`, raise `agyMaxMode`, or toggle `agySandbox`. Concurrent `agy` jobs are capped at 2 by default.
-- Every tool call is logged to `~/.local/state/agy-mcp-bridge/audit.jsonl` without raw tokens. `agy-cli-hub revoke-all` kills every active Bearer, refresh, and JWT token immediately.
+- Every tool call is logged to `~/.local/state/agy-mcp-bridge/audit.jsonl` without raw tokens. `agyhub revoke-all` kills every active Bearer, refresh, and JWT token immediately.
 
 <details>
 <summary>Configuration reference (<code>~/.config/agy-mcp-bridge/config.json</code>)</summary>
@@ -185,7 +189,7 @@ Full details and vulnerability reporting live in [SECURITY.md](SECURITY.md). The
 ## Requirements
 
 - Node.js 20 or newer (CI runs on 22 and 24)
-- `git` (for `install.sh` and `agy-cli-hub update`)
+- `git` (for `install.sh` and `agyhub update`)
 - Google Antigravity CLI (`agy`), only needed if you use the `agy_*` tools
 - Free Cloudflare account + `cloudflared`, only needed if connecting from Gemini Web/Mobile
 

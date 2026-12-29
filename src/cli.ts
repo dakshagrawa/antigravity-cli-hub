@@ -20,16 +20,21 @@ const argv = process.argv.slice(2);
 const cmd = argv[0];
 
 function printHelp(): void {
-  console.log(`agy-cli-hub (Antigravity-CLI Hub / Antigravity-CLI Bridge)
+  console.log(`agyhub (Antigravity-CLI Hub / Antigravity-CLI Bridge)
 
 Usage:
-  agy-cli-hub setup                   Interactive guided setup wizard (recommended)
-  agy-cli-hub update [--force]        Update to the latest version from GitHub and restart service
-  agy-cli-hub init [options]          Initialize or update ~/.config/agy-mcp-bridge/config.json
-  agy-cli-hub start                   Start the MCP HTTP server (binds 127.0.0.1 only)
-  agy-cli-hub token create [label]    Mint a revocable static Bearer token (shown once)
-  agy-cli-hub revoke-all              Revoke all Bearer tokens and OAuth refresh/access tokens
-  agy-cli-hub install-service         Write systemd user unit and agy-mcp-bridge-ctl helper
+  agyhub                        Show live bridge status and commands
+  agyhub setup                  Interactive guided setup wizard (recommended)
+  agyhub status                 Check bridge health and systemd service
+  agyhub start                  Start the MCP HTTP server in foreground (127.0.0.1 only)
+  agyhub stop                   Stop the background systemd service
+  agyhub restart                Restart the background systemd service
+  agyhub logs                   View recent background service logs
+  agyhub update [--force]       Update to the latest version from GitHub and restart service
+  agyhub init [options]         Initialize or update ~/.config/agy-mcp-bridge/config.json
+  agyhub token create [label]   Mint a revocable static Bearer token (shown once)
+  agyhub revoke-all             Revoke all Bearer tokens and OAuth refresh/access tokens
+  agyhub install-service        Write systemd user unit and agy-mcp-bridge-ctl helper
 
 Init options:
   --public-url <url>    Public HTTPS base URL (e.g. https://agy.yourdomain.com)
@@ -362,7 +367,7 @@ function runUpdate(force: boolean): void {
       });
       if ((status.stdout || "").trim().length > 0) {
         console.error(
-          `Working tree in ${pkgRoot} has uncommitted changes. Commit/stash them or run: agy-cli-hub update --force`,
+          `Working tree in ${pkgRoot} has uncommitted changes. Commit/stash them or run: agyhub update --force`,
         );
         process.exit(1);
       }
@@ -382,6 +387,18 @@ function runUpdate(force: boolean): void {
     const cliEntry = path.join(pkgRoot, "dist", "cli.js");
     if (fs.existsSync(cliEntry)) {
       fs.chmodSync(cliEntry, 0o755);
+      const binDir = process.env.AGY_CLI_HUB_BIN_DIR || path.join(os.homedir(), ".local", "bin");
+      if (fs.existsSync(binDir)) {
+        const shortLink = path.join(binDir, "agyhub");
+        try {
+          if (fs.existsSync(shortLink) || fs.lstatSync(shortLink).isSymbolicLink()) {
+            fs.unlinkSync(shortLink);
+          }
+        } catch {
+          // link does not exist yet
+        }
+        fs.symlinkSync(cliEntry, shortLink);
+      }
     }
   } else {
     const res = spawnSync(
@@ -400,7 +417,7 @@ function runUpdate(force: boolean): void {
     console.log("Restarting agy-mcp-bridge.service...");
     spawnSync("systemctl", ["--user", "restart", "agy-mcp-bridge.service"], { stdio: "inherit" });
   }
-  console.log("agy-cli-hub updated successfully.");
+  console.log("agyhub updated successfully.");
 }
 
 async function main(): Promise<void> {
@@ -505,14 +522,74 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (cmd === "start" || !cmd) {
+  if (!cmd) {
+    const healthy = await checkLocalHealthz(config.port);
+    console.log(
+      healthy
+        ? `Status: running on http://${config.host}:${config.port} (public: ${config.publicBaseUrl}/mcp)\n`
+        : `Status: stopped (port ${config.port})\n`,
+    );
+    printHelp();
+    return;
+  }
+
+  if (cmd === "status") {
+    const healthy = await checkLocalHealthz(config.port);
+    console.log(
+      healthy
+        ? `Health: OK (http://${config.host}:${config.port}/healthz, public: ${config.publicBaseUrl}/mcp)`
+        : `Health: not responding on http://${config.host}:${config.port}/healthz`,
+    );
+    if (isSystemdUserActive()) {
+      spawnSync("systemctl", ["--user", "status", "agy-mcp-bridge.service", "--no-pager"], {
+        stdio: "inherit",
+      });
+    }
+    return;
+  }
+
+  if (cmd === "stop") {
+    const res = spawnSync("systemctl", ["--user", "stop", "agy-mcp-bridge.service"], {
+      stdio: "inherit",
+    });
+    process.exit(res.status ?? 0);
+  }
+
+  if (cmd === "restart") {
+    const res = spawnSync("systemctl", ["--user", "restart", "agy-mcp-bridge.service"], {
+      stdio: "inherit",
+    });
+    process.exit(res.status ?? 0);
+  }
+
+  if (cmd === "logs") {
+    const res = spawnSync(
+      "journalctl",
+      ["--user", "-u", "agy-mcp-bridge.service", "-n", "50", "--no-pager"],
+      { stdio: "inherit" },
+    );
+    process.exit(res.status ?? 0);
+  }
+
+  if (cmd === "start") {
     const agy = new AgyOrchestrator(config);
     const server = createBridgeHttpServer({ config, auth, agy });
     const sandbox = probeBwrap() ? "bwrap" : "allowlist";
 
+    server.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "EADDRINUSE") {
+        console.error(
+          `Error: port ${config.port} is already in use — the bridge is likely already running. Check: agyhub status`,
+        );
+        process.exit(1);
+      }
+      console.error(`Server error: ${err.message}`);
+      process.exit(1);
+    });
+
     server.listen(config.port, config.host, () => {
       console.log(
-        `agy-cli-hub listening on http://${config.host}:${config.port} (public: ${config.publicBaseUrl}/mcp, commandSandbox: ${sandbox}, agySandbox: ${config.agySandbox})`,
+        `agyhub listening on http://${config.host}:${config.port} (public: ${config.publicBaseUrl}/mcp, commandSandbox: ${sandbox}, agySandbox: ${config.agySandbox})`,
       );
     });
 

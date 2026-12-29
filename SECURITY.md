@@ -27,7 +27,7 @@ You will receive a response as soon as possible, and a fix will be prioritized b
   - Note: project-level `.env` files inside `allowedRoots` are blocked by file tools and command-argument checks, not per-file `bwrap` tmpfs overlays.
   - If `bwrap` user namespaces are unavailable, `desktop_run_command` fails closed to an explicit argv allowlist (blocking shells and privileged/destructive commands).
 - **Local-only ceilings:** Remote MCP callers cannot weaken `agyMaxMode`, toggle `agySandbox`, or pass `--dangerously-skip-permissions`.
-- **Token storage & revocation:** Secrets are stored outside the repository in `~/.config/agy-mcp-bridge/` (`0700` dir, `0600` files); static Bearer tokens and refresh tokens are stored as SHA-256 hashes only. Run `agy-cli-hub revoke-all` to immediately invalidate all active Bearer, refresh, and JWT access tokens (including tokens issued in the same second).
+- **Token storage & revocation:** Secrets are stored outside the repository in `~/.config/agy-mcp-bridge/` (`0700` dir, `0600` files); static Bearer tokens and refresh tokens are stored as SHA-256 hashes only. Run `agyhub revoke-all` to immediately invalidate all active Bearer, refresh, and JWT access tokens (including tokens issued in the same second).
 - **Audit logging:** Every tool call is appended to `~/.local/state/agy-mcp-bridge/audit.jsonl` without logging raw tokens or secrets.
 
 ## Recommended Hardening

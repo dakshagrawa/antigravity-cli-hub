@@ -33,10 +33,11 @@ npm run build --prefix "$INSTALL_DIR"
 chmod +x "$INSTALL_DIR/dist/cli.js"
 
 mkdir -p "$BIN_DIR"
+ln -sf "$INSTALL_DIR/dist/cli.js" "$BIN_DIR/agyhub"
 ln -sf "$INSTALL_DIR/dist/cli.js" "$BIN_DIR/agy-cli-hub"
 
 echo ""
-echo "Installed agy-cli-hub -> $BIN_DIR/agy-cli-hub"
+echo "Installed agyhub -> $BIN_DIR/agyhub (alias: agy-cli-hub)"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)
@@ -48,10 +49,10 @@ esac
 if [ "${AGY_SKIP_SETUP:-0}" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
   echo ""
   echo "Launching guided setup..."
-  "$BIN_DIR/agy-cli-hub" setup </dev/tty
+  "$BIN_DIR/agyhub" setup </dev/tty
 else
   echo ""
   echo "Next steps:"
-  echo "  agy-cli-hub setup    # first-time guided setup"
-  echo "  agy-cli-hub update   # update to the latest version anytime"
+  echo "  agyhub setup    # first-time guided setup"
+  echo "  agyhub update   # update to the latest version anytime"
 fi

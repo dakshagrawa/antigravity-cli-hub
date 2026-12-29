@@ -1,8 +1,8 @@
 # Detailed Setup Guide (`antigravity-cli-hub` / Antigravity-CLI Bridge)
 
-This guide walks through exposing `agy-cli-hub` at `https://agy.yourdomain.com/mcp` for **$0/month** using Cloudflare's free tier (Tunnel + Access MFA).
+This guide walks through exposing `agyhub` at `https://agy.yourdomain.com/mcp` for **$0/month** using Cloudflare's free tier (Tunnel + Access MFA).
 
-## 1. Install `agy-cli-hub`
+## 1. Install `agyhub`
 
 **One-line install & setup (`curl` — recommended):**
 
@@ -10,13 +10,13 @@ This guide walks through exposing `agy-cli-hub` at `https://agy.yourdomain.com/m
 curl -fsSL https://raw.githubusercontent.com/dakshagrawa/antigravity-cli-hub/main/install.sh | bash
 ```
 
-*(Installs into `~/.local/share/antigravity-cli-hub`, symlinks `~/.local/bin/agy-cli-hub`, and launches `agy-cli-hub setup` automatically. Pass `AGY_SKIP_SETUP=1` to skip launching setup.)*
+*(Installs into `~/.local/share/antigravity-cli-hub`, symlinks `~/.local/bin/agyhub`, and launches `agyhub setup` automatically. Pass `AGY_SKIP_SETUP=1` to skip launching setup.)*
 
 **Or install with `npm`:**
 
 ```bash
 npm install -g github:dakshagrawa/antigravity-cli-hub
-agy-cli-hub setup
+agyhub setup
 ```
 
 **Or build from source:**
@@ -25,10 +25,10 @@ agy-cli-hub setup
 git clone https://github.com/dakshagrawa/antigravity-cli-hub.git
 cd antigravity-cli-hub
 npm install && npm run build && npm link
-agy-cli-hub setup
+agyhub setup
 ```
 
-*(Run `agy-cli-hub update` anytime to pull the latest version, rebuild, and restart the service.)*
+*(Run `agyhub update` anytime to pull the latest version, rebuild, and restart the service.)*
 
 ## 2. Configure a Cloudflare Tunnel
 
@@ -136,27 +136,27 @@ You do not need a local `config.yml` or a manual tunnel restart.
    - At the top of the page, switch from **Application details** to the **Additional settings** tab.
    - Select **AUD tag** and copy the **Application Audience (AUD) Tag**.
    - Make sure you copy the 64-character hex string with no dashes. The shorter dashed **App UID** shown in Access authentication logs will not work.
-6. Note your **Team name**: use only the subdomain before `.cloudflareaccess.com` (for example, `myteam`, **not** `myteam.cloudflareaccess.com`). Entering the full domain breaks JWT validation in both `cloudflared` and `agy-cli-hub`.
+6. Note your **Team name**: use only the subdomain before `.cloudflareaccess.com` (for example, `myteam`, **not** `myteam.cloudflareaccess.com`). Entering the full domain breaks JWT validation in both `cloudflared` and `agyhub`.
 
 ## 4. Initialize & Start the Bridge
 
 Run the guided wizard:
 
 ```bash
-agy-cli-hub setup
+agyhub setup
 ```
 
-`agy-cli-hub setup` automatically strips `.cloudflareaccess.com` (and any `https://` prefix or trailing slash) from your team name, validates that your AUD tag is a 64-character hex string (warning if you pasted a shorter dashed App UID from logs), detects whether `cloudflared` runs with a local config file or a dashboard `--token`, prints tailored next steps, and checks local `/healthz` once started. If you confirm the systemd service prompt at the end of `agy-cli-hub setup`, it installs and starts `agy-mcp-bridge.service` for you automatically, so you do not need to run `install-service` separately.
+`agyhub setup` automatically strips `.cloudflareaccess.com` (and any `https://` prefix or trailing slash) from your team name, validates that your AUD tag is a 64-character hex string (warning if you pasted a shorter dashed App UID from logs), detects whether `cloudflared` runs with a local config file or a dashboard `--token`, prints tailored next steps, and checks local `/healthz` once started. If you confirm the systemd service prompt at the end of `agyhub setup`, it installs and starts `agy-mcp-bridge.service` for you automatically, so you do not need to run `install-service` separately.
 
 Or configure non-interactively (the separate install-service and systemctl commands below are only needed when using init instead of setup):
 
 ```bash
-agy-cli-hub init \
+agyhub init \
   --public-url https://agy.yourdomain.com \
   --cf-team <YOUR_TEAM> \
   --cf-aud <AUD_TAG>
 
-agy-cli-hub install-service
+agyhub install-service
 systemctl --user daemon-reload
 systemctl --user enable --now agy-mcp-bridge.service
 ```
@@ -184,7 +184,7 @@ curl -sSI -X POST https://agy.yourdomain.com/mcp | grep -iE '^(HTTP/|www-authent
 ## 6. Test with a Bearer Token or MCP Inspector
 
 ```bash
-TOKEN="$(agy-cli-hub token create verify-tmp)"
+TOKEN="$(agyhub token create verify-tmp)"
 curl -sS -X POST https://agy.yourdomain.com/mcp \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -192,7 +192,7 @@ curl -sS -X POST https://agy.yourdomain.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
 # Revoke when done testing (or anytime)
-agy-cli-hub revoke-all
+agyhub revoke-all
 ```
 
 ## 7. Connect Gemini Web / Mobile
@@ -206,6 +206,6 @@ agy-cli-hub revoke-all
 ## Troubleshooting
 
 - **Bridge won't start:** Check `agy-mcp-bridge-ctl logs`.
-- **Want stricter `agy` isolation?** Run `agy-cli-hub init --agy-sandbox` and `agy-mcp-bridge-ctl restart`.
+- **Want stricter `agy` isolation?** Run `agyhub init --agy-sandbox` and `agy-mcp-bridge-ctl restart`.
 - **`desktop_run_command` shows `"sandboxMode": "allowlist"`:** Your kernel/container blocks `bwrap` user namespaces; install/enable unprivileged user namespaces if you want full `bwrap` isolation across arbitrary binaries.
 - **Need to allow another OAuth client redirect URI?** Edit `allowedRedirectUris` in `~/.config/agy-mcp-bridge/config.json` and restart.
