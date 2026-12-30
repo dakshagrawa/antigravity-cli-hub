@@ -6,10 +6,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { type AgyOrchestrator } from "./agy.js";
 import { type AuthIdentity } from "./auth.js";
+import { CommandJobManager } from "./command-jobs.js";
 import { appendAuditLog, type BridgeConfig } from "./config.js";
 import {
   assertAllowedPath,
-  isBlockedCredentialPath,
+  listAllowedDirectory,
   probeBwrap,
   runSandboxedCommand,
 } from "./guard.js";
@@ -46,8 +47,10 @@ export function createMcpServer(deps: {
   config: BridgeConfig;
   agy: AgyOrchestrator;
   identity: AuthIdentity;
+  commandJobs?: CommandJobManager;
 }): McpServer {
   const { config, agy, identity } = deps;
+  const commandJobs = deps.commandJobs ?? new CommandJobManager(config);
   const server = new McpServer({
     name: "Antigravity-CLI Bridge",
     version: "0.1.0",
@@ -84,24 +87,30 @@ export function createMcpServer(deps: {
 
   server.tool(
     "agy_list_sessions",
-    "List saved local Antigravity (agy) CLI sessions and active bridge jobs.",
+    "List Antigravity CLI (source='cli') and Antigravity Desktop (source='desktop') sessions newest-first, plus active bridge jobs. Supports query filtering and pagination.",
     {
       limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).optional(),
+      query: z.string().optional(),
+      source: z.enum(["all", "cli", "desktop"]).optional(),
     },
-    audited("agy_list_sessions", async ({ limit }) => {
-      return jsonText(await agy.listSessions(limit ?? 20));
+    audited("agy_list_sessions", async ({ limit, offset, query, source }) => {
+      return jsonText(await agy.listSessions({ limit: limit ?? 20, offset, query, source }));
     }),
   );
 
   server.tool(
     "agy_start_session",
-    "Start a new local Antigravity (agy) CLI session. Waits up to waitSeconds, otherwise returns status='running' with jobId.",
+    "Start a new Antigravity session. Routing rule: use target='cli' (default) for background/hands-off tasks that do not need direct user oversight; use target='desktop' for major tasks benefiting from direct user oversight in Antigravity Desktop (starts via LS API if available, else saves a Desktop handoff packet). Pass seedFromConversationId to inherit context from an existing Desktop or CLI session.",
     {
       prompt: z.string().min(1).max(32_000),
       cwd: z.string().optional(),
       model: z.string().optional(),
       mode: z.enum(["plan", "accept-edits", "auto"]).optional(),
       waitSeconds: z.number().min(0).max(45).optional(),
+      target: z.enum(["cli", "desktop"]).optional(),
+      title: z.string().max(200).optional(),
+      seedFromConversationId: z.string().min(1).optional(),
     },
     audited("agy_start_session", async (args) => {
       return jsonText(await agy.startSession(args));
@@ -110,12 +119,13 @@ export function createMcpServer(deps: {
 
   server.tool(
     "agy_send_message",
-    "Send a follow-up prompt to an existing Antigravity (agy) CLI session by conversationId.",
+    "Send a follow-up prompt to an existing Antigravity CLI (source='cli') session by conversationId. Desktop-only sessions (source='desktop') cannot be messaged directly via agy CLI and return guidance to use agy_read_session + agy_start_session(seedFromConversationId).",
     {
       conversationId: z.string().min(1),
       prompt: z.string().min(1).max(32_000),
       mode: z.enum(["plan", "accept-edits", "auto"]).optional(),
       waitSeconds: z.number().min(0).max(45).optional(),
+      target: z.enum(["cli", "desktop"]).optional(),
     },
     audited("agy_send_message", async (args) => {
       return jsonText(await agy.sendMessage(args));
@@ -159,11 +169,11 @@ export function createMcpServer(deps: {
     }),
   );
 
-  // --- Lightweight autonomous desktop tools (6) ---
+  // --- Lightweight autonomous desktop tools (8) ---
 
   server.tool(
     "desktop_system_status",
-    "Return lightweight host status (CPU load, RAM, uptime, display session, sandbox mode, active AGY jobs).",
+    "Return lightweight host status (CPU load, RAM, uptime, display session, sandbox mode, active AGY and command jobs).",
     {},
     audited("desktop_system_status", async () => {
       const totalMem = os.totalmem();
@@ -180,40 +190,43 @@ export function createMcpServer(deps: {
         },
         display: process.env.WAYLAND_DISPLAY || process.env.DISPLAY || "headless",
         commandSandbox: probeBwrap() ? "bwrap" : "allowlist",
+        allowUnsandboxedCommands: config.allowUnsandboxedCommands,
         agySandbox: config.agySandbox,
         allowedRoots: config.allowedRoots,
         activeAgyJobs: agy.activeJobCount(),
         maxConcurrentAgyJobs: config.maxConcurrentAgyJobs,
+        activeCommandJobs: commandJobs.activeJobCount(),
+        maxConcurrentCommandJobs: config.maxConcurrentCommandJobs,
+        maxCommandTimeoutSeconds: config.maxCommandTimeoutSeconds,
       });
     }),
   );
 
   server.tool(
     "desktop_files_list",
-    "List files and directories inside allowedRoots, skipping blocked credential paths.",
+    "List files and directories inside allowedRoots, hiding dotfiles by default and always skipping blocked credential paths. Supports filtering, sorting, and pagination.",
     {
       path: z.string().optional(),
+      includeHidden: z.boolean().optional(),
+      type: z.enum(["all", "dir", "file"]).optional(),
+      query: z.string().optional(),
+      sort: z.enum(["name", "modified"]).optional(),
+      offset: z.number().int().min(0).optional(),
       maxEntries: z.number().int().min(1).max(200).optional(),
     },
-    audited("desktop_files_list", async ({ path: target, maxEntries }) => {
-      const dir = assertAllowedPath(target ?? config.allowedRoots[0], config.allowedRoots);
-      const entries = fs.readdirSync(dir, { withFileTypes: true });
-      const cap = maxEntries ?? 100;
-      const items: Array<{ name: string; type: "file" | "dir" | "other"; size?: number }> = [];
-      for (const entry of entries) {
-        if (items.length >= cap) break;
-        const full = path.join(dir, entry.name);
-        if (isBlockedCredentialPath(full)) continue;
-        if (entry.isDirectory()) {
-          items.push({ name: entry.name, type: "dir" });
-        } else if (entry.isFile()) {
-          const st = fs.statSync(full);
-          items.push({ name: entry.name, type: "file", size: st.size });
-        } else {
-          items.push({ name: entry.name, type: "other" });
-        }
-      }
-      return jsonText({ path: dir, count: items.length, items });
+    audited("desktop_files_list", async ({ path: target, includeHidden, type, query, sort, offset, maxEntries }) => {
+      return jsonText(
+        listAllowedDirectory({
+          target,
+          allowedRoots: config.allowedRoots,
+          includeHidden,
+          type,
+          query,
+          sort,
+          offset,
+          maxEntries,
+        }),
+      );
     }),
   );
 
@@ -277,22 +290,66 @@ export function createMcpServer(deps: {
 
   server.tool(
     "desktop_run_command",
-    "Run a sandboxed command (bwrap when available, else fail-closed argv allowlist) inside allowedRoots with stripped env and timeout.",
+    "Run a sandboxed command (bwrap when available, else hardened fail-closed allowlist) inside allowedRoots with stripped env and timeout. Synchronous by default for quick commands; set background=true, waitSeconds, or timeoutSeconds>120 for async job execution returning jobId (poll with desktop_get_command_job).",
     {
       command: z.string().min(1),
       args: z.array(z.string()).optional(),
       cwd: z.string().optional(),
-      timeoutSeconds: z.number().min(1).max(120).optional(),
+      timeoutSeconds: z.number().min(1).max(3600).optional(),
+      waitSeconds: z.number().min(0).max(45).optional(),
+      background: z.boolean().optional(),
     },
-    audited("desktop_run_command", async ({ command, args, cwd, timeoutSeconds }) => {
+    audited("desktop_run_command", async ({ command, args, cwd, timeoutSeconds, waitSeconds, background }) => {
+      const useAsync =
+        background === true ||
+        waitSeconds !== undefined ||
+        (timeoutSeconds !== undefined && timeoutSeconds > 120);
+      if (useAsync) {
+        const job = await commandJobs.startJob({
+          command,
+          args: args ?? [],
+          cwd: cwd ?? config.allowedRoots[0],
+          timeoutSeconds,
+          waitSeconds: waitSeconds ?? (background ? 0 : 20),
+        });
+        return jsonText(job);
+      }
+
       const result = await runSandboxedCommand({
         command,
         args: args ?? [],
         cwd: cwd ?? config.allowedRoots[0],
         allowedRoots: config.allowedRoots,
         timeoutMs: (timeoutSeconds ?? 30) * 1000,
+        maxTimeoutMs: Math.min(120, config.maxCommandTimeoutSeconds) * 1000,
+        allowUnsandboxedCommands: config.allowUnsandboxedCommands,
       });
       return jsonText(result);
+    }),
+  );
+
+  server.tool(
+    "desktop_get_command_job",
+    "Check status, exit code, and bounded stdout/stderr tail of a background desktop_run_command job.",
+    {
+      jobId: z.string().min(1),
+    },
+    audited("desktop_get_command_job", async ({ jobId }) => {
+      const job = commandJobs.getJob(jobId);
+      if (!job) return errorText(`Unknown command jobId: ${jobId}`);
+      return jsonText(job);
+    }),
+  );
+
+  server.tool(
+    "desktop_cancel_command_job",
+    "Cancel a running background desktop_run_command job cleanly (SIGTERM then SIGKILL).",
+    {
+      jobId: z.string().min(1),
+    },
+    audited("desktop_cancel_command_job", async ({ jobId }) => {
+      const cancelled = await commandJobs.cancelJob(jobId);
+      return jsonText({ jobId, cancelled });
     }),
   );
 

@@ -40,7 +40,7 @@ async function mcpPost(baseUrl: string, token: string, payload: Record<string, u
 }
 
 describe("MCP Streamable HTTP server", () => {
-  it("serves healthz, enforces auth, lists 12 tools, enforces path jail, and audits without token leak", async () => {
+  it("serves healthz, enforces auth, lists 14 tools, enforces path jail, and audits without token leak", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agy-srv-test-"));
     const config = loadOrInitConfig({
       configDir: path.join(tmp, "cfg"),
@@ -101,7 +101,7 @@ describe("MCP Streamable HTTP server", () => {
     });
     assert.equal(listRes.status, 200);
     const tools = ((listRes.body.result as { tools: Array<{ name: string }> }).tools).map((t) => t.name);
-    assert.equal(tools.length, 12);
+    assert.equal(tools.length, 14);
     for (const expected of [
       "agy_list_sessions",
       "agy_start_session",
@@ -114,6 +114,8 @@ describe("MCP Streamable HTTP server", () => {
       "desktop_file_read",
       "desktop_file_write",
       "desktop_run_command",
+      "desktop_get_command_job",
+      "desktop_cancel_command_job",
       "desktop_open",
     ]) {
       assert(tools.includes(expected), `Missing tool: ${expected}`);
@@ -148,10 +150,53 @@ describe("MCP Streamable HTTP server", () => {
     });
     assert.equal((badRd.body.result as { isError?: boolean }).isError, true);
 
+    // desktop_files_list hides dotfiles by default and supports pagination
+    fs.writeFileSync(path.join(tmp, ".dotfile"), "hidden");
+    const listFiles = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: { name: "desktop_files_list", arguments: { path: tmp, type: "file" } },
+    });
+    assert.equal(listFiles.status, 200);
+    const listPayload = JSON.parse(
+      ((listFiles.body.result as { content: Array<{ text: string }> }).content[0]).text,
+    ) as { totalCount: number; hasMore: boolean; items: Array<{ name: string }> };
+    assert.equal(listPayload.totalCount, 1);
+    assert.equal(listPayload.hasMore, false);
+    assert.equal(listPayload.items[0].name, "note.txt");
+
+    // desktop_run_command background + desktop_get_command_job
+    const bgRun = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: {
+        name: "desktop_run_command",
+        arguments: { command: "echo", args: ["async-ok"], cwd: tmp, background: true, waitSeconds: 5 },
+      },
+    });
+    assert.equal(bgRun.status, 200);
+    const bgJob = JSON.parse(
+      ((bgRun.body.result as { content: Array<{ text: string }> }).content[0]).text,
+    ) as { jobId: string; status: string; stdout: string };
+    assert.equal(bgJob.status, "completed");
+    assert.equal(bgJob.stdout.trim(), "async-ok");
+
+    const pollJob = await mcpPost(baseUrl, token, {
+      jsonrpc: "2.0",
+      id: 8,
+      method: "tools/call",
+      params: { name: "desktop_get_command_job", arguments: { jobId: bgJob.jobId } },
+    });
+    assert.equal(pollJob.status, 200);
+    assert(JSON.stringify(pollJob.body).includes(bgJob.jobId));
+
     // Audit log recorded calls without leaking the bearer token
     const audit = fs.readFileSync(path.join(config.stateDir, "audit.jsonl"), "utf8");
     assert(audit.includes("desktop_file_write"));
     assert(audit.includes("desktop_file_read"));
+    assert(audit.includes("desktop_get_command_job"));
     assert(!audit.includes(token));
   });
 

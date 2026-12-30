@@ -18,6 +18,9 @@ export type EditableSettingKey =
   | "agySandbox"
   | "sessionScope"
   | "allowedRoots"
+  | "maxCommandTimeoutSeconds"
+  | "maxConcurrentCommandJobs"
+  | "allowUnsandboxedCommands"
   | "port"
   | "publicBaseUrl"
   | "cfAccessTeam"
@@ -39,6 +42,9 @@ export const SETTING_KEYS: readonly EditableSettingKey[] = [
   "agySandbox",
   "sessionScope",
   "allowedRoots",
+  "maxCommandTimeoutSeconds",
+  "maxConcurrentCommandJobs",
+  "allowUnsandboxedCommands",
   "port",
   "publicBaseUrl",
   "cfAccessTeam",
@@ -76,6 +82,21 @@ export const SETTING_META: Record<EditableSettingKey, SettingMeta> = {
     label: "Allowed roots",
     group: "Desktop",
     description: "Directories file tools and commands can modify",
+  },
+  maxCommandTimeoutSeconds: {
+    label: "Max command timeout",
+    group: "Desktop",
+    description: "Maximum command job lifetime in seconds (30-3600)",
+  },
+  maxConcurrentCommandJobs: {
+    label: "Max command jobs",
+    group: "Desktop",
+    description: "Simultaneous background command jobs (1-10)",
+  },
+  allowUnsandboxedCommands: {
+    label: "Unsandboxed fallback",
+    group: "Desktop",
+    description: "Allow interpreters if bwrap is unavailable (less safe)",
   },
   port: {
     label: "Localhost port",
@@ -244,6 +265,8 @@ export function formatSettingValue(config: BridgeConfig, key: EditableSettingKey
   switch (key) {
     case "agyTurnTimeoutMs":
       return `${formatDuration(config.agyTurnTimeoutMs)} (${config.agyTurnTimeoutMs} ms)`;
+    case "maxCommandTimeoutSeconds":
+      return `${formatDuration(config.maxCommandTimeoutSeconds * 1000)} (${config.maxCommandTimeoutSeconds}s)`;
     case "allowedRoots":
       return config.allowedRoots.map(compactHome).join(", ");
     case "allowedRedirectUris": {
@@ -374,6 +397,69 @@ export function applySettingValue(
       };
     }
 
+    case "maxCommandTimeoutSeconds": {
+      const trimmed = rawValue.trim();
+      let seconds: number;
+      if (/^\d+$/.test(trimmed)) {
+        seconds = Number(trimmed);
+      } else {
+        const parsed = parseDurationMs(trimmed, "ms");
+        if (!parsed.ok) {
+          return {
+            ok: false,
+            error: "maxCommandTimeoutSeconds must be an integer between 30 and 3600 (or a duration like 15m).",
+          };
+        }
+        seconds = Math.round(parsed.value / 1000);
+      }
+      if (!Number.isInteger(seconds) || seconds < 30 || seconds > 3600) {
+        return { ok: false, error: "maxCommandTimeoutSeconds must be between 30 and 3600 seconds." };
+      }
+      config.maxCommandTimeoutSeconds = seconds;
+      return { ok: true, value: seconds };
+    }
+
+    case "maxConcurrentCommandJobs": {
+      const trimmed = rawValue.trim();
+      if (!/^\d+$/.test(trimmed)) {
+        return { ok: false, error: "maxConcurrentCommandJobs must be an integer between 1 and 10." };
+      }
+      const n = Number(trimmed);
+      if (!Number.isInteger(n) || n < 1 || n > 10) {
+        return { ok: false, error: "maxConcurrentCommandJobs must be an integer between 1 and 10." };
+      }
+      config.maxConcurrentCommandJobs = n;
+      return {
+        ok: true,
+        value: n,
+        warning:
+          n > 4
+            ? "Running more than 4 concurrent command jobs can use significant RAM and CPU."
+            : undefined,
+      };
+    }
+
+    case "allowUnsandboxedCommands": {
+      const lower = rawValue.trim().toLowerCase();
+      if (["true", "1", "yes", "on"].includes(lower)) {
+        config.allowUnsandboxedCommands = true;
+        return {
+          ok: true,
+          value: true,
+          warning:
+            "Only applies when bwrap is unavailable; disables filesystem isolation for interpreters.",
+        };
+      }
+      if (["false", "0", "no", "off"].includes(lower)) {
+        config.allowUnsandboxedCommands = false;
+        return { ok: true, value: false };
+      }
+      return {
+        ok: false,
+        error: "allowUnsandboxedCommands must be true/false (or yes/no, on/off, 1/0).",
+      };
+    }
+
     case "port": {
       const trimmed = rawValue.trim();
       if (!/^\d+$/.test(trimmed)) {
@@ -470,6 +556,9 @@ function defaultEditableConfig(config: BridgeConfig): BridgeConfig {
     agyMaxMode: "accept-edits",
     agySandbox: false,
     sessionScope: "allowed_roots",
+    maxCommandTimeoutSeconds: 900,
+    maxConcurrentCommandJobs: 2,
+    allowUnsandboxedCommands: false,
     cfAccessTeam: "",
     cfAccessAud: "",
     allowedRedirectUris: [...DEFAULT_ALLOWED_REDIRECT_URIS],
@@ -585,7 +674,7 @@ export async function runSettingsMenu(
     writeLine(fmt.dim(`  host is locked to ${draft.host} (cannot be changed)`));
     writeLine("");
     writeLine(
-      `  ${fmt.cyan("1-11")} edit setting   ${fmt.cyan("r")} reset defaults   ${fmt.cyan("s")} save & exit   ${fmt.cyan("q")} quit`,
+      `  ${fmt.cyan(`1-${SETTING_KEYS.length}`)} edit setting   ${fmt.cyan("r")} reset defaults   ${fmt.cyan("s")} save & exit   ${fmt.cyan("q")} quit`,
     );
   };
 
@@ -759,6 +848,14 @@ export async function runSettingsMenu(
       if (key === "agySandbox") {
         draft.agySandbox = !draft.agySandbox;
         lastMessage = fmt.green(`agySandbox toggled to ${draft.agySandbox}.`);
+        continue;
+      }
+
+      if (key === "allowUnsandboxedCommands") {
+        draft.allowUnsandboxedCommands = !draft.allowUnsandboxedCommands;
+        lastMessage = draft.allowUnsandboxedCommands
+          ? `${fmt.green("allowUnsandboxedCommands toggled to true.")} ${fmt.yellow("Only applies when bwrap is unavailable; disables filesystem isolation for interpreters.")}`
+          : fmt.green("allowUnsandboxedCommands toggled to false.");
         continue;
       }
 

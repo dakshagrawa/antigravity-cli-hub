@@ -15,6 +15,9 @@ export interface BridgeConfig {
   agyMaxMode: AgyMode;
   agySandbox: boolean;
   sessionScope: SessionScope;
+  maxCommandTimeoutSeconds: number;
+  maxConcurrentCommandJobs: number;
+  allowUnsandboxedCommands: boolean;
   cfAccessTeam: string;
   cfAccessAud: string;
   allowedRedirectUris: string[];
@@ -84,6 +87,9 @@ export function loadOrInitConfig(opts?: {
     agyMaxMode: "accept-edits",
     agySandbox: false,
     sessionScope: "allowed_roots",
+    maxCommandTimeoutSeconds: 900,
+    maxConcurrentCommandJobs: 2,
+    allowUnsandboxedCommands: false,
     cfAccessTeam: "",
     cfAccessAud: "",
     allowedRedirectUris: [...DEFAULT_ALLOWED_REDIRECT_URIS],
@@ -104,9 +110,27 @@ export function loadOrInitConfig(opts?: {
     host: "127.0.0.1", // Hard safety invariant: never bind 0.0.0.0
     publicBaseUrl: (raw.publicBaseUrl ?? defaults.publicBaseUrl).replace(/\/+$/, ""),
     agySandbox: raw.agySandbox === true,
+    allowUnsandboxedCommands: raw.allowUnsandboxedCommands === true,
     configDir,
     stateDir,
   };
+
+  if (
+    !Number.isFinite(merged.maxCommandTimeoutSeconds) ||
+    merged.maxCommandTimeoutSeconds < 30 ||
+    merged.maxCommandTimeoutSeconds > 3600
+  ) {
+    merged.maxCommandTimeoutSeconds = 900;
+  } else {
+    merged.maxCommandTimeoutSeconds = Math.round(merged.maxCommandTimeoutSeconds);
+  }
+  if (
+    !Number.isInteger(merged.maxConcurrentCommandJobs) ||
+    merged.maxConcurrentCommandJobs < 1 ||
+    merged.maxConcurrentCommandJobs > 10
+  ) {
+    merged.maxConcurrentCommandJobs = 2;
+  }
 
   if (merged.agyMaxMode !== "plan" && merged.agyMaxMode !== "accept-edits") {
     merged.agyMaxMode = "accept-edits";

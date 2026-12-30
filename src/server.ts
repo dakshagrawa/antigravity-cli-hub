@@ -2,6 +2,7 @@ import http from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type AgyOrchestrator } from "./agy.js";
 import { type AuthManager } from "./auth.js";
+import { CommandJobManager } from "./command-jobs.js";
 import { type BridgeConfig } from "./config.js";
 import { createMcpServer } from "./tools.js";
 
@@ -37,8 +38,10 @@ export function createBridgeHttpServer(deps: {
   config: BridgeConfig;
   auth: AuthManager;
   agy: AgyOrchestrator;
+  commandJobs?: CommandJobManager;
 }): http.Server {
   const { config, auth, agy } = deps;
+  const commandJobs = deps.commandJobs ?? new CommandJobManager(config);
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", config.publicBaseUrl);
@@ -82,7 +85,7 @@ export function createBridgeHttpServer(deps: {
 
         if (method === "POST") {
           const body = await readJsonBody(req);
-          const mcpServer = createMcpServer({ config, agy, identity });
+          const mcpServer = createMcpServer({ config, agy, identity, commandJobs });
           const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: undefined,
           });

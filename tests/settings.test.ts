@@ -25,6 +25,9 @@ function makeConfig(overrides?: Partial<BridgeConfig>): BridgeConfig {
     agyMaxMode: "accept-edits",
     agySandbox: false,
     sessionScope: "allowed_roots",
+    maxCommandTimeoutSeconds: 900,
+    maxConcurrentCommandJobs: 2,
+    allowUnsandboxedCommands: false,
     cfAccessTeam: "",
     cfAccessAud: "",
     allowedRedirectUris: [...DEFAULT_ALLOWED_REDIRECT_URIS],
@@ -181,6 +184,32 @@ describe("applySettingValue", () => {
     );
     assert.equal(applySettingValue(cfg, "allowedRedirectUris", "javascript:alert(1)").ok, false);
     assert.equal(applySettingValue(cfg, "allowedRedirectUris", "").ok, false);
+  });
+
+  it("validates maxCommandTimeoutSeconds, maxConcurrentCommandJobs, and allowUnsandboxedCommands", () => {
+    const cfg = makeConfig();
+    assert.equal(applySettingValue(cfg, "maxCommandTimeoutSeconds", "1200").ok, true);
+    assert.equal(cfg.maxCommandTimeoutSeconds, 1200);
+    assert.equal(applySettingValue(cfg, "maxCommandTimeoutSeconds", "10m").ok, true);
+    assert.equal(cfg.maxCommandTimeoutSeconds, 600);
+    assert.equal(applySettingValue(cfg, "maxCommandTimeoutSeconds", "10").ok, false);
+    assert.equal(applySettingValue(cfg, "maxCommandTimeoutSeconds", "5000").ok, false);
+
+    assert.equal(applySettingValue(cfg, "maxConcurrentCommandJobs", "3").ok, true);
+    assert.equal(cfg.maxConcurrentCommandJobs, 3);
+    const highCmd = applySettingValue(cfg, "maxConcurrentCommandJobs", "5");
+    assert.equal(highCmd.ok, true);
+    assert.match(highCmd.ok ? highCmd.warning ?? "" : "", /RAM and CPU/);
+    assert.equal(applySettingValue(cfg, "maxConcurrentCommandJobs", "0").ok, false);
+    assert.equal(applySettingValue(cfg, "maxConcurrentCommandJobs", "11").ok, false);
+
+    const unsandboxedOn = applySettingValue(cfg, "allowUnsandboxedCommands", "true");
+    assert.equal(unsandboxedOn.ok, true);
+    assert.match(unsandboxedOn.ok ? unsandboxedOn.warning ?? "" : "", /bwrap is unavailable/);
+    assert.equal(cfg.allowUnsandboxedCommands, true);
+    assert.equal(applySettingValue(cfg, "allowUnsandboxedCommands", "off").ok, true);
+    assert.equal(cfg.allowUnsandboxedCommands, false);
+    assert.equal(applySettingValue(cfg, "allowUnsandboxedCommands", "maybe").ok, false);
   });
 
   it("refuses host changes and unknown keys", () => {

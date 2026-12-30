@@ -146,6 +146,9 @@ function installService(silent = false): { unitPath: string; ctlPath: string } {
   const unitPath = path.join(unitDir, SERVICE_NAME);
   const localBin = path.join(os.homedir(), ".local", "bin");
   const ctlPath = path.join(localBin, "agy-mcp-bridge-ctl");
+  const servicePath = Array.from(
+    new Set([path.dirname(nodeBin), localBin, "/usr/local/bin", "/usr/bin", "/bin"]),
+  ).join(":");
 
   const unit = `[Unit]
 Description=Antigravity-CLI Bridge (agyhub)
@@ -156,7 +159,7 @@ Type=simple
 ExecStart=${nodeBin} ${scriptPath} start
 Restart=on-failure
 RestartSec=3
-Environment=PATH=${localBin}:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=${servicePath}
 
 [Install]
 WantedBy=default.target

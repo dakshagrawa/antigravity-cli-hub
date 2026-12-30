@@ -121,22 +121,24 @@ Send it in `Authorization: Bearer <token>` to `https://agy.yourdomain.com/mcp` o
 
 | Tool | What it does |
 | :--- | :--- |
-| `agy_list_sessions` | Lists saved `agy` CLI sessions and active jobs running through the bridge. |
-| `agy_start_session` | Starts a new `agy` session inside `allowedRoots`. Waits up to `waitSeconds` for quick replies, or returns a `jobId` you can poll. |
-| `agy_send_message` | Sends a follow-up prompt to an existing `agy` session by `conversationId`. |
+| `agy_list_sessions` | Lists Antigravity CLI (`source: "cli"`) and Desktop (`source: "desktop"`) sessions newest-first, plus active bridge jobs. Supports `query`, `source`, `offset`, and `limit`. |
+| `agy_start_session` | Starts a session. Defaults to `target: "cli"` for hands-off background tasks; set `target: "desktop"` for major tasks needing user oversight (uses the LS API when available, or saves a Desktop handoff packet). Supports `seedFromConversationId`. |
+| `agy_send_message` | Sends a follow-up prompt to an existing CLI session by `conversationId`. Desktop-only sessions return clear guidance to read and seed a new session instead. |
 | `agy_get_job` | Checks status, recent output lines, and the final reply for a running or finished job. |
 | `agy_cancel_job` | Stops a running `agy` job (`SIGTERM`, then `SIGKILL`). |
-| `agy_read_session` | Reads recent output or transcript text from an `agy` session. |
+| `agy_read_session` | Reads Desktop metadata and recent output or transcript text from a CLI or Desktop session. |
 
 ### Desktop tools
 
 | Tool | What it does |
 | :--- | :--- |
-| `desktop_system_status` | Reports load average, memory, uptime, display session, sandbox mode, and active `agy` jobs. |
-| `desktop_files_list` | Lists files inside `allowedRoots` while skipping blocked credential paths. |
+| `desktop_system_status` | Reports load average, memory, uptime, display session, sandbox mode, and active `agy` and command jobs. |
+| `desktop_files_list` | Lists files inside `allowedRoots` while hiding dotfiles by default and always skipping blocked credential paths. Supports `includeHidden`, `type`, `query`, `sort`, `offset`, and `maxEntries`. |
 | `desktop_file_read` | Reads a text file or line range inside `allowedRoots` (up to 100 KB). |
 | `desktop_file_write` | Creates, overwrites, or runs a targeted find/replace edit inside `allowedRoots`. |
-| `desktop_run_command` | Runs a command with writable `allowedRoots` and `/tmp`, a read-only OS root, stripped environment variables, and hidden secret folders. |
+| `desktop_run_command` | Runs a sandboxed command with writable `allowedRoots`, `/tmp`, and `/dev/shm`, read-only system trees, stripped env, and hidden secret folders. Synchronous by default; pass `background: true`, `waitSeconds`, or `timeoutSeconds > 120` to run as an async job. |
+| `desktop_get_command_job` | Checks status, exit code, and bounded stdout/stderr tail for a background command job. |
+| `desktop_cancel_command_job` | Stops a running background command job (`SIGTERM`, then `SIGKILL`). |
 | `desktop_open` | Opens an `http(s)` URL or allowed local file with `xdg-open`. |
 
 ## CLI commands
@@ -168,7 +170,8 @@ Full details and vulnerability reporting live in [SECURITY.md](SECURITY.md). The
 - The server only binds to `127.0.0.1`. It refuses `0.0.0.0`.
 - Browser login on `/authorize` verifies your Cloudflare Access JWT and sets `X-Frame-Options: DENY` and a strict CSP. Dynamic client registration only accepts redirect URIs in your allowlist, and PKCE (`S256`) is mandatory.
 - File tools resolve symlinks with `realpath` before checking `allowedRoots`, and block `.env`, `.env.*`, `*.pem`, `*.key`, `.ssh`, `.gnupg`, `.aws`, `.cloudflared`, `.config/sops`, `.config/agy-mcp-bridge`, `/etc`, `/root`, `/proc`, and `/sys`.
-- Remote callers cannot pass `--dangerously-skip-permissions`, raise `agyMaxMode`, or toggle `agySandbox`. Concurrent `agy` jobs are capped at 2 by default.
+- Full command isolation requires `bwrap`. If `bwrap` is unavailable, fallback mode allows only basic non-exec utilities and `git` (blocking `find -exec`, `git -c`, and interpreters like `python3`/`node`/`npm`/`uv` unless `allowUnsandboxedCommands` is enabled).
+- Remote callers cannot pass `--dangerously-skip-permissions`, raise `agyMaxMode`, or toggle `agySandbox`. Concurrent `agy` and command jobs are each capped at 2 by default.
 - Every tool call is logged to `~/.local/state/agy-mcp-bridge/audit.jsonl` without raw tokens. `agyhub revoke-all` kills every active Bearer, refresh, and JWT token immediately.
 
 <details>
@@ -184,6 +187,9 @@ Full details and vulnerability reporting live in [SECURITY.md](SECURITY.md). The
 | `agyMaxMode` | `"accept-edits"` | Permission ceiling (`"plan"` or `"accept-edits"`) |
 | `agySandbox` | `false` | Pass `--sandbox` to `agy` CLI (`true` for stricter isolation) |
 | `sessionScope` | `"allowed_roots"` | `"allowed_roots"`, `"bridge_only"`, or `"all"` |
+| `maxCommandTimeoutSeconds` | `900` | Max background command lifetime in seconds (`30` to `3600`) |
+| `maxConcurrentCommandJobs` | `2` | Maximum simultaneous background command jobs (`1` to `10`) |
+| `allowUnsandboxedCommands` | `false` | Allow interpreters if `bwrap` is unavailable (`false` recommended) |
 | `cfAccessTeam` | `""` | Cloudflare Access team subdomain |
 | `cfAccessAud` | `""` | Cloudflare Access Application AUD tag for `/authorize` |
 | `allowedRedirectUris` | Gemini + localhost | Allowed OAuth redirect URI patterns |
