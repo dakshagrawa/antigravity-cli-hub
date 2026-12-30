@@ -213,7 +213,7 @@ describe("MCP Streamable HTTP server", () => {
     for (const flag of ["version", "-v", "--version"]) {
       const res = spawnSync(process.execPath, [cliPath, flag], { encoding: "utf8" });
       assert.equal(res.status, 0);
-      assert(res.stdout.startsWith("agyhub v0.1.0"), `Unexpected output for ${flag}: ${res.stdout}`);
+      assert(res.stdout.startsWith("agyhub v0.2.0"), `Unexpected output for ${flag}: ${res.stdout}`);
     }
 
     const cfgRes = spawnSync(process.execPath, [cliPath, "config"], { encoding: "utf8" });

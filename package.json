@@ -1,6 +1,6 @@
 {
   "name": "antigravity-cli-hub",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lightweight self-hosted Streamable HTTP MCP bridge for Google Antigravity (agy) sessions and safe Linux desktop actions with OAuth 2.1 + bwrap",
   "license": "MIT",
   "author": "Daksh Agrawal (https://github.com/dakshagrawa)",

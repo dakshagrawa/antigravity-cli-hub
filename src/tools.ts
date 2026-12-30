@@ -53,7 +53,7 @@ export function createMcpServer(deps: {
   const commandJobs = deps.commandJobs ?? new CommandJobManager(config);
   const server = new McpServer({
     name: "Antigravity-CLI Bridge",
-    version: "0.1.0",
+    version: "0.2.0",
   });
 
   function audited<T extends Record<string, unknown>>(
