@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildSystemdUnit,
   normalizeCfTeam,
   parseCloudflaredProcessArgs,
   parseTunnelListOutput,
@@ -87,5 +88,18 @@ describe("parseTunnelListOutput", () => {
       "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee second-tun   2026-02-01T00:00:00Z",
     ].join("\n");
     assert.deepEqual(parseTunnelListOutput(out), ["my-tunnel", "second-tun"]);
+  });
+});
+
+describe("buildSystemdUnit", () => {
+  it("includes optional EnvironmentFile for non-secret user env vars", () => {
+    const unit = buildSystemdUnit({
+      nodeBin: "/usr/bin/node",
+      scriptPath: "/opt/agyhub/dist/cli.js",
+      servicePath: "/usr/local/bin:/usr/bin:/bin",
+    });
+    assert.match(unit, /^ExecStart=\/usr\/bin\/node \/opt\/agyhub\/dist\/cli\.js start$/m);
+    assert.match(unit, /^Environment=PATH=\/usr\/local\/bin:\/usr\/bin:\/bin$/m);
+    assert.match(unit, /^EnvironmentFile=-%h\/\.config\/agyhub\/env$/m);
   });
 });

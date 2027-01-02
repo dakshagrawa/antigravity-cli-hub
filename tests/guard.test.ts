@@ -187,13 +187,28 @@ describe("buildSafeEnv", () => {
   it("passes HYPERFRAMES_BROWSER_PATH while stripping secret env vars", () => {
     process.env.HYPERFRAMES_BROWSER_PATH = "/opt/test-chrome";
     process.env.ANTIGRAVITY_CSRF_TOKEN = "super-secret-token";
+    process.env.MY_API_SECRET = "s";
+    process.env.SIGNING_KEY = "k";
+    process.env.DB_PASSWORD = "p";
+    process.env.CLOUD_CREDENTIAL = "c";
+    process.env.OAUTH_HEADER = "a";
     try {
       const env = buildSafeEnv();
       assert.equal(env.HYPERFRAMES_BROWSER_PATH, "/opt/test-chrome");
       assert.equal(env.ANTIGRAVITY_CSRF_TOKEN, undefined);
+      assert.equal(env.MY_API_SECRET, undefined);
+      assert.equal(env.SIGNING_KEY, undefined);
+      assert.equal(env.DB_PASSWORD, undefined);
+      assert.equal(env.CLOUD_CREDENTIAL, undefined);
+      assert.equal(env.OAUTH_HEADER, undefined);
     } finally {
       delete process.env.HYPERFRAMES_BROWSER_PATH;
       delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+      delete process.env.MY_API_SECRET;
+      delete process.env.SIGNING_KEY;
+      delete process.env.DB_PASSWORD;
+      delete process.env.CLOUD_CREDENTIAL;
+      delete process.env.OAUTH_HEADER;
     }
   });
 });
