@@ -717,7 +717,12 @@ export class AgyOrchestrator {
   async readSession(
     conversationId: string,
     maxChars = 16_000,
-  ): Promise<{ conversationId: string; source: SessionSource; text: string }> {
+  ): Promise<{
+    conversationId: string;
+    source: SessionSource;
+    readBackend: SessionSource;
+    text: string;
+  }> {
     if (
       this.config.sessionScope === "bridge_only" &&
       !this.isBridgeConversation(conversationId)
@@ -727,9 +732,16 @@ export class AgyOrchestrator {
       );
     }
 
+    // Match listSessions() source precedence without spawning `agy` on
+    // Desktop-only reads: Desktop rows stay "desktop" unless the same ID is
+    // also listed by `agy conversations list`.
     const desktopSessions = await this.listDesktopSessions();
     const desktopMeta = desktopSessions.find((s) => s.id === conversationId);
-    const isDesktop = Boolean(desktopMeta && !this.isBridgeConversation(conversationId));
+    let isDesktop = Boolean(desktopMeta);
+    if (desktopMeta && this.isBridgeConversation(conversationId)) {
+      const cliSessions = await this.listCliSessions();
+      isDesktop = !cliSessions.some((s) => s.id === conversationId);
+    }
 
     const parts: string[] = [];
     if (desktopMeta) {
@@ -745,14 +757,17 @@ export class AgyOrchestrator {
       parts.push(metaLines.join("\n"));
     }
 
+    let hasJobHistory = false;
     for (const job of this.jobs.values()) {
       if (job.conversationId !== conversationId) continue;
+      hasJobHistory = true;
       parts.push(
         `[${job.startedAt}] (${job.status}) Prompt: ${job.prompt}\n` +
           (job.finalText ?? job.outputTail.join("\n")),
       );
     }
 
+    let hasBrainTranscript = false;
     if (UUID_RE.test(conversationId)) {
       const brainTranscript = path.join(
         this.brainDir,
@@ -762,15 +777,20 @@ export class AgyOrchestrator {
         "transcript.jsonl",
       );
       if (fs.existsSync(brainTranscript)) {
+        hasBrainTranscript = true;
         const raw = fs.readFileSync(brainTranscript, "utf8");
         parts.push(raw.slice(-maxChars));
       }
     }
 
     const joined = parts.join("\n\n---\n\n") || "(no transcript or bridge history found)";
+    const source: SessionSource = isDesktop ? "desktop" : "cli";
+    const readBackend: SessionSource =
+      hasBrainTranscript || (desktopMeta && !hasJobHistory) ? "desktop" : "cli";
     return {
       conversationId,
-      source: isDesktop ? "desktop" : "cli",
+      source,
+      readBackend,
       text: joined.length > maxChars ? joined.slice(-maxChars) : joined,
     };
   }
