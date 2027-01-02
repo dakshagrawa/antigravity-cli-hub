@@ -359,9 +359,12 @@ export function probeBwrap(): boolean {
   return cachedBwrapAvailable;
 }
 
+const SECRET_ENV_KEY_RE = /(?:TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL|AUTH)/i;
+
 export function buildSafeEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of SAFE_ENV_KEYS) {
+    if (SECRET_ENV_KEY_RE.test(key)) continue;
     const val = process.env[key];
     if (val !== undefined) env[key] = val;
   }

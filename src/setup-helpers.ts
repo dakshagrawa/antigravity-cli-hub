@@ -145,3 +145,25 @@ export function detectCloudflaredEnvironment(): CloudflaredEnvironment {
     existingTunnels,
   };
 }
+
+export function buildSystemdUnit(opts: {
+  nodeBin: string;
+  scriptPath: string;
+  servicePath: string;
+}): string {
+  return `[Unit]
+Description=Antigravity-CLI Bridge (agyhub)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${opts.nodeBin} ${opts.scriptPath} start
+Restart=on-failure
+RestartSec=3
+Environment=PATH=${opts.servicePath}
+EnvironmentFile=-%h/.config/agyhub/env
+
+[Install]
+WantedBy=default.target
+`;
+}

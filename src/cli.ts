@@ -16,6 +16,7 @@ import {
   runSettingsMenu,
 } from "./settings.js";
 import {
+  buildSystemdUnit,
   detectCloudflaredEnvironment,
   normalizeCfTeam,
   validateCfAud,
@@ -150,20 +151,7 @@ function installService(silent = false): { unitPath: string; ctlPath: string } {
     new Set([path.dirname(nodeBin), localBin, "/usr/local/bin", "/usr/bin", "/bin"]),
   ).join(":");
 
-  const unit = `[Unit]
-Description=Antigravity-CLI Bridge (agyhub)
-After=network-online.target
-
-[Service]
-Type=simple
-ExecStart=${nodeBin} ${scriptPath} start
-Restart=on-failure
-RestartSec=3
-Environment=PATH=${servicePath}
-
-[Install]
-WantedBy=default.target
-`;
+  const unit = buildSystemdUnit({ nodeBin, scriptPath, servicePath });
 
   const ctl = `#!/usr/bin/env bash
 set -euo pipefail

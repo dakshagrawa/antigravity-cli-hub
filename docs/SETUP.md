@@ -207,5 +207,6 @@ agyhub revoke-all
 
 - **Bridge won't start:** Check `agy-mcp-bridge-ctl logs`.
 - **Want stricter `agy` isolation?** Run `agyhub init --agy-sandbox` and `agy-mcp-bridge-ctl restart`.
+- **Pass non-secret env vars to the systemd service?** Put `KEY=value` lines (for example `HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium`) in `~/.config/agyhub/env` and restart `agy-mcp-bridge.service`. The generated unit includes `EnvironmentFile=-%h/.config/agyhub/env`, so missing files do not fail startup. Only allowlisted non-secret keys are forwarded into `bwrap` or sandboxed commands; secret-like keys (`*TOKEN*`, `*SECRET*`, `*KEY*`, `*PASSWORD*`, `*CREDENTIAL*`, `*AUTH*`) are never forwarded.
 - **`desktop_run_command` shows `"sandboxMode": "allowlist"`:** Your kernel/container blocks `bwrap` user namespaces; install/enable unprivileged user namespaces if you want full `bwrap` isolation across arbitrary binaries.
 - **Need to allow another OAuth client redirect URI?** Edit `allowedRedirectUris` in `~/.config/agy-mcp-bridge/config.json` and restart.
