@@ -146,7 +146,17 @@ Run the guided wizard:
 agyhub setup
 ```
 
-`agyhub setup` automatically strips `.cloudflareaccess.com` (and any `https://` prefix or trailing slash) from your team name, validates that your AUD tag is a 64-character hex string (warning if you pasted a shorter dashed App UID from logs), detects whether `cloudflared` runs with a local config file or a dashboard `--token`, prints tailored next steps, and checks local `/healthz` once started. If you confirm the systemd service prompt at the end of `agyhub setup`, it installs and starts `agy-mcp-bridge.service` for you automatically, so you do not need to run `install-service` separately.
+By default, `agyhub setup` launches a localhost-only Web UI (`127.0.0.1` on an ephemeral port with a one-time session token) and opens it in your browser. If you are over SSH or on a headless machine without a graphical browser, if launching the browser fails, or if you pass `agyhub setup --cli`, it falls back automatically to the terminal setup wizard. You can also pass `--no-open` (print the local URL without auto-opening) or `--ui-port <port>`.
+
+Both the Web UI and terminal wizard automatically strip `.cloudflareaccess.com` (and any `https://` prefix or trailing slash) from your team name, validate that your AUD tag is a 64-character hex string (warning if you pasted a shorter dashed App UID from logs), detect whether `cloudflared` runs with a local `config.yml` or a dashboard-managed `--token`, show tailored next steps, and check local `/healthz` once started. If you enable the systemd service option during setup, it installs and starts `agy-mcp-bridge.service` automatically, so you do not need to run `install-service` separately.
+
+To reopen the local Web UI later for live health/doctor checks, `systemd --user` start/stop/restart controls, `journalctl` logs, settings, or Bearer token management:
+
+```bash
+agyhub ui                         # Opens Status & Doctor tab (aliases: web, dashboard)
+agyhub ui --tab settings          # Open directly on setup, status, settings, or tokens
+agyhub settings --ui              # Shortcut to open Settings in the Web UI
+```
 
 Or configure non-interactively (the separate install-service and systemctl commands below are only needed when using init instead of setup):
 

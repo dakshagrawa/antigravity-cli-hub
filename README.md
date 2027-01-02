@@ -62,9 +62,13 @@ agyhub setup
 
 ### What `agyhub setup` does
 
-The wizard checks your machine (`node`, `agy`, `bwrap`, `cloudflared`, and `systemd --user`), saves your config to `~/.config/agy-mcp-bridge/config.json`, and offers to install and start the background service for you.
+By default, `agyhub setup` opens a local Web UI in your browser (bound to `127.0.0.1` with a one-time session token). If no graphical browser session is detected (for example over SSH or on a headless machine), if browser launch fails, or if you pass `agyhub setup --cli`, it falls back automatically to the terminal setup wizard.
 
-If you pick **local mode**, you are done as soon as the wizard prints your Bearer token. If you pick **Gemini Web/Mobile mode**, it prints the exact Cloudflare Tunnel snippet for your domain so you can expose HTTPS safely over Cloudflare's free tier (full walkthrough in [docs/SETUP.md](docs/SETUP.md)).
+Both the Web UI and CLI wizard check your machine (`node`, `agy`, `bwrap`, `cloudflared`, and `systemd --user`), save your config to `~/.config/agy-mcp-bridge/config.json`, and offer to install and start the background service for you.
+
+If you pick **local mode**, you are done as soon as the wizard creates your Bearer token. If you pick **Gemini Web/Mobile mode**, it gives you the exact Cloudflare Tunnel instructions for your domain (supporting both local `config.yml` and dashboard-managed `--token` tunnels) so you can expose HTTPS safely over Cloudflare's free tier (full walkthrough in [docs/SETUP.md](docs/SETUP.md)).
+
+You can reopen the local Web UI anytime with `agyhub ui` (or `agyhub settings --ui`) to view live status and doctor checks, start/stop/restart the `systemd --user` service, inspect recent logs, edit settings, and mint or revoke Bearer tokens.
 
 > **About `bwrap` (Bubblewrap):** You do not need to install or configure it yourself. If your Linux system already has `bwrap`, commands run with your home folder and `/tmp` writable while `/etc`, `/usr`, and your secret directories (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.cloudflared`, `~/.config/sops`, `~/.config/agy-mcp-bridge`) stay read-only or hidden. If `bwrap` is not available, commands fall back automatically to a strict allowlist.
 
@@ -145,8 +149,9 @@ Send it in `Authorization: Bearer <token>` to `https://agy.yourdomain.com/mcp` o
 
 ```bash
 agyhub                             # Show live status and commands
-agyhub setup                       # Interactive first-time setup
-agyhub settings                    # Interactive menu to edit config values
+agyhub setup [--cli]               # Guided setup (opens local Web UI, falls back to CLI)
+agyhub ui [--tab <tab>] [--no-open] # Open local Web UI (setup, status, settings, tokens)
+agyhub settings [--ui]             # Interactive menu to edit config values (or --ui for Web UI)
 agyhub status                      # Check bridge health and systemd service
 agyhub doctor                      # Run environment, config, and endpoint checks
 agyhub start                       # Run server in foreground (127.0.0.1:<port>)
@@ -168,6 +173,7 @@ agyhub version                     # Print version (also -v, --version)
 Full details and vulnerability reporting live in [SECURITY.md](SECURITY.md). The short version:
 
 - The server only binds to `127.0.0.1`. It refuses `0.0.0.0`.
+- The local Web UI (`agyhub setup` / `agyhub ui`) binds only to `127.0.0.1` on an ephemeral port, requires a per-session 32-byte `X-Agyhub-Token` (stripped from the browser URL bar on load), enforces localhost-only `Host` and `Origin` checks, and sends `X-Frame-Options: DENY` and a strict CSP.
 - Browser login on `/authorize` verifies your Cloudflare Access JWT and sets `X-Frame-Options: DENY` and a strict CSP. Dynamic client registration only accepts redirect URIs in your allowlist, and PKCE (`S256`) is mandatory.
 - File tools resolve symlinks with `realpath` before checking `allowedRoots`, and block `.env`, `.env.*`, `*.pem`, `*.key`, `.ssh`, `.gnupg`, `.aws`, `.cloudflared`, `.config/sops`, `.config/agy-mcp-bridge`, `/etc`, `/root`, `/proc`, and `/sys`.
 - Full command isolation requires `bwrap`. If `bwrap` is unavailable, fallback mode allows only basic non-exec utilities and `git` (blocking `find -exec`, `git -c`, and interpreters like `python3`/`node`/`npm`/`uv` unless `allowUnsandboxedCommands` is enabled).

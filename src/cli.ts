@@ -21,6 +21,12 @@ import {
   normalizeCfTeam,
   validateCfAud,
 } from "./setup-helpers.js";
+import {
+  canOpenBrowser,
+  openBrowserUrl,
+  startWebUiServer,
+  type WebUiTab,
+} from "./webui.js";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -80,8 +86,9 @@ ${fmt.bold("Usage:")}
 
 ${fmt.bold("Core:")}
   ${fmt.cyan("agyhub")}                          Show live bridge status and commands
-  ${fmt.cyan("agyhub setup")}                    Interactive guided setup wizard
-  ${fmt.cyan("agyhub settings")}                 Interactive settings menu (jobs, timeouts, roots)
+  ${fmt.cyan("agyhub setup")} [--cli]            Guided setup (opens local Web UI, falls back to CLI)
+  ${fmt.cyan("agyhub ui")} [--no-open]           Open local Web UI (status, setup, settings, tokens)
+  ${fmt.cyan("agyhub settings")} [--ui]          Interactive settings menu (or --ui for Web UI)
   ${fmt.cyan("agyhub status")}                   Check bridge health and systemd service
   ${fmt.cyan("agyhub doctor")}                   Run environment, config, and endpoint checks
 
@@ -612,6 +619,105 @@ async function runUninstall(config: BridgeConfig, skipConfirm: boolean): Promise
   console.log(fmt.dim(`State preserved at:  ${config.stateDir}`));
 }
 
+function controlSystemdService(action: "start" | "stop" | "restart"): { ok: boolean; error?: string } {
+  const res = spawnSync("systemctl", ["--user", action, SERVICE_NAME], { encoding: "utf8" });
+  if (res.status === 0) return { ok: true };
+  return { ok: false, error: (res.stderr || res.stdout || `systemctl ${action} failed`).trim() };
+}
+
+function readSystemdLogs(lines = 80): { ok: boolean; lines: string[]; error?: string } {
+  const res = spawnSync(
+    "journalctl",
+    ["--user", "-u", SERVICE_NAME, "-n", String(lines), "--no-pager"],
+    { encoding: "utf8", timeout: 5000 },
+  );
+  if (res.status !== 0) {
+    return {
+      ok: false,
+      lines: [],
+      error: (res.stderr || "Unable to read journalctl logs").trim(),
+    };
+  }
+  const out = (res.stdout || "").split(/\r?\n/).filter((l) => l.length > 0);
+  return { ok: true, lines: out };
+}
+
+async function launchWebUi(
+  config: BridgeConfig,
+  auth: AuthManager,
+  opts: {
+    initialTab: WebUiTab;
+    noOpen?: boolean;
+    uiPort?: number;
+    fallbackToCliSetup?: boolean;
+  },
+): Promise<boolean> {
+  if (!opts.noOpen && !canOpenBrowser()) {
+    if (opts.fallbackToCliSetup) {
+      console.log(
+        fmt.dim("No graphical browser session detected — falling back to terminal setup wizard.\n"),
+      );
+      return false;
+    }
+  }
+
+  let resolveDone: (() => void) | null = null;
+  const donePromise = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  const handle = await startWebUiServer(
+    {
+      config,
+      auth,
+      versionInfo: getVersionInfo(),
+      initialTab: opts.initialTab,
+      hasBinary,
+      probeBwrap,
+      detectCloudflaredEnvironment,
+      isSystemdUserActive,
+      isServiceActive,
+      installService: () => installService(true),
+      enableService: tryEnableService,
+      controlService: controlSystemdService,
+      readLogs: readSystemdLogs,
+      checkHealthz: checkUrlHealthz,
+      onShutdown: () => resolveDone?.(),
+    },
+    { port: opts.uiPort },
+  );
+
+  if (!opts.noOpen) {
+    const opened = openBrowserUrl(handle.url);
+    if (!opened && opts.fallbackToCliSetup) {
+      await handle.close();
+      console.log(
+        fmt.dim("Could not launch a local browser — falling back to terminal setup wizard.\n"),
+      );
+      return false;
+    }
+  }
+
+  console.log(`${fmt.bold(fmt.cyan("agyhub Web UI"))} running at ${fmt.bold(handle.url)}`);
+  console.log(
+    fmt.dim(
+      opts.fallbackToCliSetup
+        ? 'Localhost-only with ephemeral session token. Press Ctrl+C to exit, or run "agyhub setup --cli" for terminal setup.'
+        : "Localhost-only with ephemeral session token. Press Ctrl+C to stop the UI server.",
+    ),
+  );
+
+  const onSignal = () => {
+    void handle.close().finally(() => resolveDone?.());
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  await donePromise;
+  process.off("SIGINT", onSignal);
+  process.off("SIGTERM", onSignal);
+  return true;
+}
+
 async function main(): Promise<void> {
   if (cmd === "-v" || cmd === "--version" || cmd === "version") {
     printVersion();
@@ -634,7 +740,39 @@ async function main(): Promise<void> {
   }
 
   if (cmd === "setup") {
+    const forceCli = argv.includes("--cli");
+    const noOpen = argv.includes("--no-open");
+    const uiPortStr = getFlagValue(argv, "--ui-port");
+    const uiPort = uiPortStr ? Number(uiPortStr) : undefined;
+    if (uiPort !== undefined && (!Number.isInteger(uiPort) || uiPort < 0 || uiPort > 65535)) {
+      console.error("Invalid --ui-port value");
+      process.exit(1);
+    }
+    if (!forceCli) {
+      const ranUi = await launchWebUi(config, auth, {
+        initialTab: "setup",
+        noOpen,
+        uiPort,
+        fallbackToCliSetup: true,
+      });
+      if (ranUi) return;
+    }
     await runSetupWizard(config, auth);
+    return;
+  }
+
+  if (cmd === "ui" || cmd === "web" || cmd === "dashboard") {
+    const noOpen = argv.includes("--no-open");
+    const tabArg = (getFlagValue(argv, "--tab") ?? "status") as WebUiTab;
+    const validTabs: readonly WebUiTab[] = ["setup", "status", "settings", "tokens"];
+    const initialTab: WebUiTab = validTabs.includes(tabArg) ? tabArg : "status";
+    const uiPortStr = getFlagValue(argv, "--ui-port") ?? getFlagValue(argv, "--port");
+    const uiPort = uiPortStr ? Number(uiPortStr) : undefined;
+    if (uiPort !== undefined && (!Number.isInteger(uiPort) || uiPort < 0 || uiPort > 65535)) {
+      console.error("Invalid --port/--ui-port value");
+      process.exit(1);
+    }
+    await launchWebUi(config, auth, { initialTab, noOpen, uiPort, fallbackToCliSetup: false });
     return;
   }
 
@@ -644,6 +782,11 @@ async function main(): Promise<void> {
   }
 
   if (cmd === "settings") {
+    if (argv.includes("--ui")) {
+      const noOpen = argv.includes("--no-open");
+      await launchWebUi(config, auth, { initialTab: "settings", noOpen, fallbackToCliSetup: false });
+      return;
+    }
     await runSettingsMenu(config, {
       useColor: USE_COLOR,
       isServiceActive,

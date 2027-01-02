@@ -21,6 +21,7 @@ You will receive a response as soon as possible, and a fix will be prioritized b
 ## Security Model & Known Boundaries
 
 - **Localhost binding only:** The HTTP server is hard-coded to bind `127.0.0.1` (never `0.0.0.0`). Expose it externally only through an authenticated HTTPS tunnel such as Cloudflare Tunnel + Cloudflare Access.
+- **Local Web UI hardening:** The optional local Web UI (`agyhub setup` / `agyhub ui`) binds exclusively to `127.0.0.1` on an ephemeral port (never exposed through the bridge port), authenticates every `/api/*` call with a per-session 32-byte `X-Agyhub-Token` stripped from the URL bar on load, rejects non-localhost `Host` and `Origin` headers, and serves `X-Frame-Options: DENY` and a strict `CSP`.
 - **OAuth 2.1 + PKCE (`S256`) & Cloudflare Access MFA:** `/authorize` requires a valid `Cf-Access-Jwt-Assertion` header verified against Cloudflare's JWKS when `cfAccessAud` is set, and serves anti-clickjacking headers (`X-Frame-Options: DENY`, strict `CSP`, `no-referrer`). Dynamic Client Registration (`POST /register`) enforces a strict `allowedRedirectUris` allowlist.
 - **Command & path isolation:**
   - File tools resolve symlinks via `realpath` before checking `allowedRoots` and reject `.ssh`, `.gnupg`, `.aws`, `.cloudflared`, `.config/sops`, `.config/agy-mcp-bridge`, `.env`, `.env.*`, `*.pem`, `*.key`, `/etc`, `/root`, `/proc`, and `/sys`.
