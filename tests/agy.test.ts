@@ -216,8 +216,13 @@ describe("AgyOrchestrator", () => {
     const { orch, tmp, argsLogPath } = setup({ withDesktopDb: true });
     const read = await orch.readSession("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     assert.equal(read.source, "desktop");
+    assert.equal(read.readBackend, "desktop");
     assert.match(read.text, /Desktop Feature Plan/);
     assert.match(read.text, /Build feature X/);
+
+    const cliRead = await orch.readSession("86c209ec-f4cf-499d-8f80-52f7a0f3b54b");
+    assert.equal(cliRead.source, "cli");
+    assert.equal(cliRead.readBackend, "cli");
 
     await assert.rejects(
       orch.sendMessage({
@@ -238,6 +243,87 @@ describe("AgyOrchestrator", () => {
     assert(seeded.status === "completed");
     assert.match(seeded.finalText ?? "", /Build feature X/);
     assert.match(seeded.finalText ?? "", /Execute phase 1/);
+
+    // Even when a Desktop session ID also appears in bridge jobs.json, source must match listSessions().
+    const stateDir = path.join(tmp, "state");
+    fs.writeFileSync(
+      path.join(stateDir, "jobs.json"),
+      JSON.stringify([
+        {
+          jobId: "job_desktop_ref",
+          conversationId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          status: "completed",
+          cwd: tmp,
+          prompt: "bridge follow-up",
+          mode: "plan",
+          startedAt: new Date().toISOString(),
+          outputTail: ["done"],
+        },
+      ]),
+    );
+    const reloadedCfg = loadOrInitConfig({
+      configDir: path.join(tmp, "cfg"),
+      stateDir,
+    });
+    reloadedCfg.allowedRoots = [tmp];
+    const reloaded = new AgyOrchestrator(reloadedCfg, {
+      agyBin: path.join(tmp, "fake-agy.mjs"),
+      desktopDbPath: path.join(tmp, "conversation_summaries.db"),
+      brainDir: path.join(tmp, "brain"),
+      desktopApi: null,
+      openDesktop: () => false,
+    });
+    const relisted = await reloaded.listSessions({ limit: 10 });
+    const relistedDesktop = relisted.saved.find(
+      (s) => s.id === "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    );
+    const reread = await reloaded.readSession("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    assert.equal(relistedDesktop?.source, "desktop");
+    assert.equal(reread.source, "desktop");
+    assert.equal(reread.readBackend, "desktop");
+  });
+
+  it("matches listSessions CLI precedence when an ID appears in both Desktop DB and CLI list", async () => {
+    const { orch, tmp } = setup({ withDesktopDb: true });
+    const db = new DatabaseSync(path.join(tmp, "conversation_summaries.db"));
+    try {
+      db.prepare(
+        `UPDATE conversation_summaries SET app_data_dir = 'antigravity', source = '' WHERE conversation_id = ?`,
+      ).run("86c209ec-f4cf-499d-8f80-52f7a0f3b54b");
+    } finally {
+      db.close();
+    }
+    const stateDir = path.join(tmp, "state");
+    fs.writeFileSync(
+      path.join(stateDir, "jobs.json"),
+      JSON.stringify([
+        {
+          jobId: "job_cli_dual",
+          conversationId: "86c209ec-f4cf-499d-8f80-52f7a0f3b54b",
+          status: "completed",
+          cwd: tmp,
+          prompt: "dual check",
+          mode: "plan",
+          startedAt: new Date().toISOString(),
+          outputTail: ["ok"],
+        },
+      ]),
+    );
+    const cfg = loadOrInitConfig({ configDir: path.join(tmp, "cfg"), stateDir });
+    cfg.allowedRoots = [tmp];
+    const reloaded = new AgyOrchestrator(cfg, {
+      agyBin: path.join(tmp, "fake-agy.mjs"),
+      desktopDbPath: path.join(tmp, "conversation_summaries.db"),
+      brainDir: path.join(tmp, "brain"),
+      desktopApi: null,
+      openDesktop: () => false,
+    });
+    const listed = await reloaded.listSessions({ limit: 10 });
+    const entry = listed.saved.find((s) => s.id === "86c209ec-f4cf-499d-8f80-52f7a0f3b54b");
+    const read = await reloaded.readSession("86c209ec-f4cf-499d-8f80-52f7a0f3b54b");
+    assert.equal(entry?.source, "cli");
+    assert.equal(read.source, "cli");
+    void orch;
   });
 
   it("creates Desktop handoff packets without LS API and calls CreateConversation when LS API is set", async () => {
